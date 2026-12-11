@@ -11,7 +11,7 @@ export function Title({ from }: ShotProps) {
     const rise = interp(t, [0.2, 1.1], [0, 1], { easing: Easing.swift });
     return (
         <div style={centre}>
-            <div style={{ fontFamily: MONO, fontSize: 24, letterSpacing: '0.08em', color: DIM, opacity: interp(t, [0, 0.6], [0, 1]) }}>video-kit</div>
+            <div style={{ fontFamily: MONO, fontSize: 24, letterSpacing: '0.08em', color: DIM, opacity: interp(t, [0, 0.6], [0, 1]) }}>CoSight</div>
             <div style={{ marginTop: 28, fontSize: 104, fontWeight: 600, letterSpacing: '-0.02em', color: INK, opacity: rise, transform: `translateY(${(1 - rise) * 24}px)` }}>A film is a web page</div>
         </div>
     );

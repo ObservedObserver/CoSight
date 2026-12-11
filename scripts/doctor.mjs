@@ -44,7 +44,7 @@ export async function doctor(args) {
     const [major, minor] = process.versions.node.split('.').map(Number);
     const nodeOk = major > NODE_MIN[0] || (major === NODE_MIN[0] && minor >= NODE_MIN[1]);
     row(nodeOk ? 'ok' : 'FAIL', 'node', process.versions.node + (nodeOk ? '' : ` (the kit needs ${NODE_MIN.join('.')} or newer)`));
-    row('ok', 'video-kit', `${kitPackage().version ?? 'no version'} · ${KIT_DIR}`);
+    row('ok', 'CoSight', `${kitPackage().version ?? 'no version'} · ${KIT_DIR}`);
 
     const cfg = loadConfig(args);
     const pw = locate('playwright-core', cfg.dir);

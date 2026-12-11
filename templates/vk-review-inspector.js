@@ -109,7 +109,7 @@ export function mountInspector(api) {
         flat = tracks.flatMap(tr => tr.clips);
         selected = selected ? flat.find(c => c.key === selected.key) || null : null;
         $('project-title').textContent = info?.title || '视频组装';
-        if (info?.title) document.title = info.title + ' · 审片';
+        if (info?.title) document.title = info.title + ' · CoSight 审片';
         const voiceCount = flat.filter(c => c.kind === 'voice').length;
         const shotCount = tracks.find(t => t.kind === 'shot')?.clips.length || 0;
         const mix = audioData?.mix;
@@ -124,8 +124,8 @@ export function mountInspector(api) {
         note.hidden = !basic;
         if (basic) {
             note.textContent = '只有切点' + (auto?.reason ? ' · ' + auto.reason : auto ? '' : ' · 预览服务还没更新，重启后可显示镜头名');
-            note.title = '这条时间线只按切点分段。工程按约定导出 SHOTS / CHAPTERS / LINES（见 video-kit 的 SKILL.md）后，会自动显示镜头名、章节、配音和字幕。';
-            warnings.push('时间线只有切点：' + (auto?.reason || '预览服务启动时的 video-kit 还不支持自动读取，重启预览服务即可。'));
+            note.title = '这条时间线只按切点分段。工程按约定导出 SHOTS / CHAPTERS / LINES（见 CoSight 的 SKILL.md）后，会自动显示镜头名、章节、配音和字幕。';
+            warnings.push('时间线只有切点：' + (auto?.reason || '预览服务启动时的 CoSight 插件还不支持自动读取，重启预览服务即可。'));
         }
         if (mix?.duration && Math.abs(mix.duration - api.total()) > .5) warnings.push('混音报告时长与画面相差超过 0.5 秒，请确认是否使用同一版本。');
         $('inspect-status').textContent = warnings.filter(Boolean).join('\n');

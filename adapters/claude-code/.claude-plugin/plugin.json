@@ -1,9 +1,9 @@
 {
-  "name": "video-kit",
+  "name": "cosight",
   "version": "0.1.0",
-  "description": "Review a web film with anchored feedback and verify the next cut using the project's vk CLI.",
+  "description": "Use CoSight to review a web film, resolve notes on the timeline and compare cuts with the local vk CLI.",
   "license": "Apache-2.0",
   "author": {
-    "name": "video-kit contributors"
+    "name": "CoSight contributors"
   }
 }

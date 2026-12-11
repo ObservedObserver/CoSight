@@ -1,9 +1,9 @@
 ---
 name: video-kit
-description: 用 vk 创建网页视频工程、启动预览、截图和检查画面、处理时间线意见、对比审片轮次、生成代理片，按用户明确要求导出成片。
+description: 用 CoSight 的 vk 创建网页视频工程、启动预览、截图和检查画面、处理时间线意见、对比审片轮次、生成代理片，按用户明确要求导出成片。
 ---
 
-# video-kit
+# CoSight
 
 在含有 `video-kit.json` 的工程目录执行命令。工程已安装工具时用 `npx vk`，从源码运行时用本技能目录的 `vk` 可执行文件。下文简写为 `vk`。初始化和依赖安装见 [README](README.md)。
 

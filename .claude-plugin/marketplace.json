@@ -1,14 +1,14 @@
 {
-  "name": "video-kit-local",
+  "name": "cosight-local",
   "owner": {
-    "name": "video-kit contributors"
+    "name": "CoSight contributors"
   },
   "plugins": [
     {
-      "name": "video-kit",
+      "name": "cosight",
       "source": "./adapters/claude-code",
-      "description": "Guide a video-kit project through review, revision and export."
+      "description": "Review a video with CoSight, address frame-specific feedback and compare cuts."
     }
   ],
-  "description": "Local installation of the video-kit film review skill."
+  "description": "Local installation of the CoSight film review skill."
 }

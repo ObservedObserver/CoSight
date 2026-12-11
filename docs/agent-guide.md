@@ -1,4 +1,4 @@
-# Reviewing a film with an agent
+# Reviewing a film with CoSight and a coding agent
 
 Work in the directory containing `video-kit.json`. Here `vk` means the installed `./node_modules/.bin/vk`, or the executable in a trusted kit checkout. Never fetch an unrelated package named vk. For installation see the [quick start](../README.md). This is a local workflow. Do not expose a dev server or send files to another service without authorization.
 

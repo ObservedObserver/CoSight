@@ -2,7 +2,11 @@
   "name": "video-kit",
   "version": "0.1.0",
   "private": true,
-  "description": "Render, check and review films that are web pages: segment-cached rendering, a review page with synced audio and anchored notes, round-to-round comparison. Built for a person and a coding agent working on the same film.",
+  "description": "CoSight lets people and coding agents review web videos together, trace notes to source files and compare revisions.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ObservedObserver/CoSight.git"
+  },
   "bin": {
     "vk": "scripts/vk.mjs"
   },
@@ -20,6 +24,8 @@
     "vk",
     "SKILL.md",
     "THIRD_PARTY.md",
+    "docs/quickstart-zh.md",
+    "docs/review.png",
     "docs/design-notes.md",
     "docs/cover-film-isolation.md",
     "docs/page-contract.md",

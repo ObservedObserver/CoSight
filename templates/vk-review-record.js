@@ -231,7 +231,7 @@ export function mountRecorder(api) {
             serverOk = true;
         } catch (e) {
             serverOk = false;
-            say('录音服务不可用：项目的 vite.config 需要接入 video-kit 插件并重启预览服务（' + e.message + '）', true);
+            say('录音服务不可用：项目的 vite.config 需要接入 CoSight 插件并重启预览服务（' + e.message + '）', true);
         }
         renderTakes();
     }

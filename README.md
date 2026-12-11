@@ -1,14 +1,24 @@
-# video-kit
+# CoSight
 
-Render a web page frame by frame, review it with synced audio and leave notes on the picture. A coding agent can read each note with the shot, source file and time, edit the source, reply and show the change alongside the previous cut.
+[中文快速上手](docs/quickstart-zh.md) · [Agent guide](docs/agent-guide.md) · [Report an issue](https://github.com/ObservedObserver/CoSight/issues)
+
+**Review a video with your coding agent, one frame at a time.** Pause on a frame, point to a region and leave a note. CoSight gives the agent the time, shot and matching source file. The agent can edit the scene, reply to the note and show you what changed between cuts.
+
+![CoSight review of the sample at 5.32 seconds. A note asks for a larger blue dot on the curve.](docs/review.png)
+
+In this example, “make the dot bigger” lands on the `clock` shot in `src/scenes/c1_page.tsx`. The reviewer never needs to find that file.
+
+CoSight works with videos built as web pages. The included React and Vite template renders each frame from a clock. You can review a draft in the browser with synced audio, compare revisions and render an approved cut to MP4. The local CLI works with or without an agent.
 
 ## Try a 12-second film
 
 Use Node.js 20.11 or later and npm on macOS. Linux has a software rendering path. Windows is unsupported. The review interface is in Chinese. Installation downloads Chromium and FFmpeg.
 
-From this checkout, in a shell with a free local preview port, run
+CoSight uses the `vk` command. The local package, imports and configuration keep the name `video-kit`. Install from this repository using a local tarball. Start in a shell with a free preview port.
 
 ```sh
+git clone https://github.com/ObservedObserver/CoSight.git
+cd CoSight
 npm ci
 ./vk setup
 work="$(mktemp -d)"
@@ -22,7 +32,13 @@ npx vk check
 npx vk review
 ```
 
-Open the printed URL. Press M at a frame, type a note and press Enter. Run `npx vk notes` to see its time and shot. Edit a subtitle in `src/subs.json`, run `npx vk notes --resolve ID --as done --reply "Updated the subtitle"` with the actual note ID, then run `npx vk review` and `npx vk diff`. Stop the server with `npx vk dev --stop`. The example has narration timings and no audio file. Keep the local tarball available for reinstalls.
+Open the printed URL. The demo has narration timings and no audio file. Keep the tarball for reinstalls.
+
+1. Pause near 5.32 seconds, press **M**, type “Make the blue dot bigger” and press **Enter**.
+2. Run `npx vk notes` in the demo directory. Look for the shot, source path and note ID.
+3. Ask your agent to address the note, or change `r={16}` to `r={28}` on the circle in `src/scenes/c1_page.tsx`. Check the result with `npx vk check`.
+4. Reply with `npx vk notes --resolve ID --as done --reply "Enlarged the dot"`, replacing `ID` with the actual note ID.
+5. Run `npx vk review` and `npx vk diff`. Open the new link to compare the cuts. When finished, run `npx vk dev --stop`.
 
 To start another project from the installed demo, use `./node_modules/.bin/vk init ../second --kit "file:$work/$archive"`. The installed CLI requires an explicit dependency. Running `./vk init ../second` from the source checkout links the checkout instead. Avoid running `npx vk` before installing the local dependency. The registry package named `vk` is unrelated.
 
@@ -36,12 +52,6 @@ Keep the server on loopback and open only trusted projects. Back up reviews and 
 
 See [third-party software](THIRD_PARTY.md) for dependency and binary notices.
 
-## License
-
-Copyright 2026 video-kit contributors.
-
-The kit is licensed under the [Apache License, Version 2.0](LICENSE).
-
 ## Agent integrations
 
 The local CLI and [agent guide](docs/agent-guide.md) work without a particular agent. Install the film dependency first. The following optional adapters are in the source checkout.
@@ -52,9 +62,19 @@ The local CLI and [agent guide](docs/agent-guide.md) work without a particular a
 
 ```sh
 claude plugin marketplace add "$PWD"
-claude plugin install video-kit@video-kit-local
+claude plugin install cosight@cosight-local
 ```
 
-In the film directory start a new session and invoke `/video-kit:film`. The plugin supplies instructions. The Vite plugin in the film's dev server is what saves review notes. Keep the checkout available for the local marketplace.
+In the film directory start a new session and invoke `/cosight:film`. The plugin supplies instructions. The Vite plugin in the film's dev server is what saves review notes. Keep the checkout available for the local marketplace.
 
 For multiple films use a different `--port` for each project. New review links carry an identifier derived from the local project path. A stale link should be regenerated after moving a project.
+
+## Feedback
+
+[Open an issue](https://github.com/ObservedObserver/CoSight/issues) with your OS, Node version, agent and the smallest example that reproduces the problem. Please remove private notes, recordings, paths and credentials before sharing.
+
+## License
+
+Copyright 2026 CoSight contributors.
+
+[Apache License, Version 2.0](LICENSE)
