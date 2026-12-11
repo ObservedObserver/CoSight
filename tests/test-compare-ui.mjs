@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { viteOf } from '../scripts/lib/project-vite.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify, isDeepStrictEqual } from 'node:util';
 import { tc } from '../scripts/lib/core.mjs';
@@ -487,7 +488,7 @@ async function run() {
     process.env.VK_KIT_DEV = kit;
     const req = createRequire(path.join(fixture, 'package.json'));
     const { chromium } = req('playwright-core');
-    const { createServer } = await import(req.resolve('vite'));
+    const { createServer } = await viteOf(fixture);
     const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'vk-compare-ui-'));
     const vk = (...args) => exec(process.execPath, [path.join(kit, 'scripts/vk.mjs'), ...args, '--project', root], { cwd: root, timeout: 180000 });
     const review = async round => {

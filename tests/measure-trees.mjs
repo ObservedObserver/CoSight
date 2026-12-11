@@ -16,8 +16,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { viteOf } from '../scripts/lib/project-vite.mjs';
+import { fileURLToPath } from 'node:url';
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.env.VK_KIT_DEV = KIT;   // the project's vite.config imports the installed kit's plugin, which hands over to this one
@@ -29,8 +29,7 @@ const { frameDiff } = await import(path.join(KIT, 'scripts/lib/diff.mjs'));
 const args = parseArgs(process.argv.slice(2));
 const cfg = loadConfig(args);
 if (otherRenders(cfg).length) { console.error('a render is running on this machine: speed numbers would be wrong. Try again later.'); process.exit(1); }
-const req = createRequire(path.join(cfg.dir, 'package.json'));
-const vite = await import(pathToFileURL(req.resolve('vite')).href);
+const vite = await viteOf(cfg.dir);
 const { chromium, ffmpeg } = deps(cfg.dir);
 const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'vk-measure-'));
 const rss = () => Math.round(process.memoryUsage().rss / 1e6);

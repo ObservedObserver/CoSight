@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { viteOf } from '../scripts/lib/project-vite.mjs';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { deps, launch, loadConfig, otherRenders, writeJsonAtomic } from '../scripts/lib/core.mjs';
@@ -71,7 +72,7 @@ async function measure(record) {
     if (!fs.statSync(path.join(root, 'video-kit.json'), { throwIfNoEntry: false })?.isFile()) throw new Error('missing video-kit.json in ' + root);
     const cfg = loadConfig({ project: root });
     const req = createRequire(path.join(root, 'package.json'));
-    const { createServer } = await import(pathToFileURL(req.resolve('vite')).href);
+    const { createServer } = await viteOf(root);
     const modules = fs.realpathSync(req.resolve.paths('vite').find(p => fs.existsSync(path.join(p, 'vite'))));
     const { chromium, ffmpeg } = deps(root);
     const configFile = ['ts', 'mts', 'js', 'mjs'].map(ext => path.join(root, 'vite.config.' + ext)).find(f => fs.existsSync(f));

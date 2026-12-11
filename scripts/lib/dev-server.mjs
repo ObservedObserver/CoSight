@@ -3,16 +3,13 @@
  * The process behind `vk dev`: the project's own Vite (its vite.config, its plugins) on the address video-kit.json
  * names, and nothing else. Usage: node dev-server.mjs <project folder> <url>
  */
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { viteOf } from './project-vite.mjs';
 
 const [dir, address] = process.argv.slice(2);
 const url = new URL(address);
-const req = createRequire(path.join(dir, 'package.json'));
 let vite;
 try {
-    vite = await import(pathToFileURL(req.resolve('vite')).href);
+    vite = await viteOf(dir);
 } catch {
     console.error(`vk dev: vite is not installed in ${dir} (npm install)`);
     process.exit(1);

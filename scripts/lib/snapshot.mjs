@@ -19,8 +19,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { viteOf } from './project-vite.mjs';
 import { cloneCopy } from './core.mjs';
 
 /** Left out of the copy: build output, caches, the kit's own state. Linked instead, so a page that reads them still can. */
@@ -126,8 +125,7 @@ export async function startSnapshot(cfg) {
 
     let vite;
     try {
-        const req = createRequire(path.join(cfg.dir, 'package.json'));
-        vite = await import(pathToFileURL(req.resolve('vite')).href);
+        vite = await viteOf(cfg.dir);
     } catch (e) {
         fs.rmSync(dir, { recursive: true, force: true });
         throw new Error(`snapshot: vite not found from ${cfg.dir} (${e.message})`);

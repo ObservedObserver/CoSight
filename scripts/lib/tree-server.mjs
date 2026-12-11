@@ -22,19 +22,13 @@ import fs from 'node:fs';
 import { PROJECT_HEADER, projectId } from './project-id.mjs';
 import net from 'node:net';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { viteOf } from './project-vite.mjs';
 import { TREE_ID, checkpointDir, readCheckpoint } from './trees.mjs';
 
 export const TREE_PREFIX = '/__vk/tree/';
 const MAX = 3;
 const IDLE = 10 * 60_000;
 const CONFIGS = ['vite.config.ts', 'vite.config.mts', 'vite.config.js', 'vite.config.mjs'];
-
-async function viteOf(root) {
-    const req = createRequire(path.join(root, 'package.json'));
-    return import(pathToFileURL(req.resolve('vite')).href);
-}
 
 const configOf = (root) => CONFIGS.map((n) => path.join(root, n)).find((f) => fs.existsSync(f)) || null;
 /**
