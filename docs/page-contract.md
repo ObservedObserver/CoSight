@@ -33,10 +33,10 @@ vk 把一部片子当成一个网页来渲染、检查和审片。它对这个�
 
 ## kit 自带的实现
 
-`video-kit/runtime` 是这份约定的一个 React 实现，工程模板用的就是它：
+`cosight/runtime` 是这份约定的一个 React 实现，工程模板用的就是它：
 
 ```ts
-import { mountFilm, useAbsTime, Seq, interp, Easing } from 'video-kit/runtime';
+import { mountFilm, useAbsTime, Seq, interp, Easing } from 'cosight/runtime';
 
 await mountFilm({ load: (id) => compositions[id], defaultComp: 'film' });
 ```

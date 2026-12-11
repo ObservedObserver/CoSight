@@ -1,6 +1,6 @@
 # {{title}}
 
-A film that is a web page, made with CoSight using the local `{{kitName}}` package.
+A film that is a web page, made with CoSight using the `{{kitName}}` package.
 
 ```bash
 npm install

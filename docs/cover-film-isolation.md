@@ -19,7 +19,7 @@ export async function loadComposition(id: string): Promise<Composition | undefin
 在 `src/covers/index.tsx` 导出 `COVERS`。封面模块顶层只声明组件、常量和函数。把图片解码、字体加载和其他异步初始化放在对应合成的 `prepare()` 中，运行库会在画首帧前等待它完成。
 
 ```tsx
-import type { Composition } from 'video-kit/runtime';
+import type { Composition } from 'cosight/runtime';
 function Cover() { return <div>Example</div>; }
 export const COVERS: Record<string, Composition> = {
     coverWide: {

@@ -13,18 +13,22 @@ do
         npm install --no-audit --no-fund
         ./node_modules/.bin/tsc --noEmit
         ./node_modules/.bin/vk doctor
-        test -s node_modules/video-kit/docs/agent-guide.md
-        test -s node_modules/video-kit/LICENSE
+        test -s node_modules/cosight/docs/agent-guide.md
+        test -s node_modules/cosight/LICENSE
     )
 done
 
-# Creating a second project must never silently select a registry package.
+# An installed CLI pins itself. A local tarball can still be supplied explicitly.
 cd "$work/packed"
-if ./node_modules/.bin/vk init ../second > "$work/init.log" 2>&1; then
-    echo "Installed vk init accepted a missing dependency spec" >&2
+./node_modules/.bin/cosight init ../second
+node -e "require('node:assert/strict').equal(require('../second/package.json').devDependencies.cosight, require('cosight/package.json').version)"
+grep -F 'cosight/vite' ../second/vite.config.ts
+grep -F 'cosight/runtime' ../second/src/main.tsx
+if ./node_modules/.bin/vk init ../third --kit > "$work/init.log" 2>&1; then
+    echo "Installed vk init accepted an empty dependency spec" >&2
     exit 1
 fi
 grep -F -- '--kit file:' "$work/init.log"
-test ! -e ../second
-./node_modules/.bin/vk init ../second --kit "file:$work/$archive"
-node -e "require('node:assert/strict').equal(require('../second/package.json').devDependencies['video-kit'], process.argv[1])" "file:$work/$archive"
+test ! -e ../third
+./node_modules/.bin/vk init ../third --kit "file:$work/$archive"
+node -e "require('node:assert/strict').equal(require('../third/package.json').devDependencies.cosight, process.argv[1])" "file:$work/$archive"

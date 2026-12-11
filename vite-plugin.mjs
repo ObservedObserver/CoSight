@@ -2,7 +2,7 @@
  * Vite plugin of the video kit: lets the review page (vk review) save its notes into the project, where the agent
  * reads them with `vk notes`. Add it to a project's vite.config:
  *
- *   import videoKit from 'video-kit/vite';
+ *   import videoKit from 'cosight/vite';
  *   plugins: [react(), videoKit()],
  *
  * GET  /__vk/notes   → every note, as JSON
@@ -59,11 +59,12 @@ const HOSTED_UI = new Map([
 const PROBE_ID = 'virtual:vk-review-probe';
 const PROBE_FILE = path.join(TEMPLATES_DIR, 'vk-review-probe.js');
 
-const KIT_NAME = kitPackage().name || 'video-kit';
+// Local installations made before the npm release may still link the kit as video-kit.
+const KIT_NAMES = [kitPackage().name || 'cosight', 'video-kit'];
 /** Does the project have the kit as a package (node_modules/<name>, real or linked) rather than only a path to this file? */
 function usesKitPackage(root) {
     for (let dir = root; ; dir = path.dirname(dir)) {
-        if (fs.existsSync(path.join(dir, 'node_modules', KIT_NAME, 'package.json'))) return true;
+        if (KIT_NAMES.some(name => fs.existsSync(path.join(dir, 'node_modules', name, 'package.json')))) return true;
         if (path.dirname(dir) === dir) return false;
     }
 }
@@ -200,7 +201,7 @@ export default function videoKit() {
     let inTree = false;
     let projectRoot = process.cwd();
     return {
-        name: 'video-kit',
+        name: 'cosight',
         apply: 'serve',
         configResolved(config) {
             inTree = /[\\/]\.video-kit[\\/]checkpoints[\\/]/.test(config.root);
@@ -210,12 +211,12 @@ export default function videoKit() {
             if (usesKitPackage(config.root) && Array.isArray(allow) && !allow.includes(KIT_DIR)) allow.push(KIT_DIR);
         },
         config(user) {
-            // A project that depends on the kit as a package imports its runtime (video-kit/runtime, TypeScript
+            // A project that depends on the kit as a package imports its runtime (cosight/runtime, TypeScript
             // source): keep it out of the dependency pre-bundle so an installed kit and a linked checkout are served the
             // same way, and make it share the project's one copy of React. Projects that only import this plugin by
             // path get neither setting, so their configuration (and with it their render cache) is unchanged.
             const packaged = usesKitPackage(path.resolve(user.root || process.cwd()));
-            return { ...(packaged && { optimizeDeps: { exclude: [KIT_NAME] }, resolve: { dedupe: ['react', 'react-dom'] } }),
+            return { ...(packaged && { optimizeDeps: { exclude: KIT_NAMES }, resolve: { dedupe: ['react', 'react-dom'] } }),
                 server: { watch: { ignored: ['**/.video-kit/dev-server.*', '**/.video-kit/review-*', '**/.video-kit/review-rounds/**', '**/.video-kit/review-data/**', '**/.video-kit/mix-edits/**', '**/.video-kit/mix-audio/**', '**/.video-kit/voice-takes/**', '**/.video-kit/review-thumbs/**', '**/.video-kit/review-status/**', '**/.video-kit/checkpoints/**', '**/.video-kit/snapshot/**', '**/.video-kit/vite-cache/**', '**/.video-kit/fingerprints/**', '**/.video-kit/diffs/**'] } } };
         },
         resolveId(id) {
@@ -247,7 +248,7 @@ export default function videoKit() {
                 const expected = query.get('vkProject') || req.headers[PROJECT_HEADER];
                 if (expected && expected !== id) {
                     res.writeHead(409, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-                    return res.end('Wrong video-kit project. Open the current link from vk review.');
+                    return res.end('Wrong CoSight project. Open the current link from vk review.');
                 }
                 next();
             });

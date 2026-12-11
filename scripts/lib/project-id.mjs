@@ -9,7 +9,7 @@ export const projectId = dir => createHash('sha256').update(fs.realpathSync(dir)
 export function hasPluginConfigured(dir) {
     for (const ext of ['ts', 'js', 'mts', 'mjs', 'cts', 'cjs']) {
         try {
-            if (/video-kit\/vite|videoKit\s*\(/.test(fs.readFileSync(path.join(dir, 'vite.config.' + ext), 'utf8'))) return true;
+            if (/(?:cosight|video-kit)\/vite|videoKit\s*\(/.test(fs.readFileSync(path.join(dir, 'vite.config.' + ext), 'utf8'))) return true;
         } catch {}
     }
     return false;

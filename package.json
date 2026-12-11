@@ -1,13 +1,16 @@
 {
-  "name": "video-kit",
+  "name": "cosight",
   "version": "0.1.0",
-  "private": true,
+  "publishConfig": { "access": "public" },
+  "homepage": "https://github.com/ObservedObserver/CoSight#readme",
+  "bugs": "https://github.com/ObservedObserver/CoSight/issues",
   "description": "CoSight lets people and coding agents review web videos together, trace notes to source files and compare revisions.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ObservedObserver/CoSight.git"
   },
   "bin": {
+    "cosight": "scripts/vk.mjs",
     "vk": "scripts/vk.mjs"
   },
   "exports": {
