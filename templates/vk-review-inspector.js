@@ -182,7 +182,7 @@ export function mountInspector(api) {
     async function loadStems() {
         if (!api.audioSrc) return;
         try {
-            const r = await fetch('/__vk/stems?' + new URLSearchParams({ audio: api.audioSrc }), { cache: 'no-store' });
+            const r = await vkFetch('/__vk/stems?' + new URLSearchParams({ audio: api.audioSrc }), { cache: 'no-store' });
             if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) return;   // an older dev server answers with the page itself
             const data = await r.json();
             if (data.schema !== 1) return;
@@ -211,7 +211,7 @@ export function mountInspector(api) {
     }
     async function loadThumbs(start = false) {
         try {
-            const r = await fetch(thumbsUrl(), { method: start ? 'POST' : 'GET', cache: 'no-store' });
+            const r = await vkFetch(thumbsUrl(), { method: start ? 'POST' : 'GET', cache: 'no-store' });
             if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) return;
             const data = await r.json();
             if (data.schema === 1) showThumbs(data);

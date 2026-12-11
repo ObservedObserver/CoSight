@@ -5,9 +5,9 @@
  * vk dev --status    is something answering, and is it the server this command started
  * vk dev --stop      stop the server started with --detach
  *
- * The other commands only need *a* server at that address: one started by an editor's preview pane or by
- * `npm run dev` serves just as well, and then this command only reports it.
+ * A matching editor-managed server can also be used. Only stop a child started for this directory.
  */
+import { serverAnswers } from './lib/project-id.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,20 +18,12 @@ const SERVER = fileURLToPath(new URL('./lib/dev-server.mjs', import.meta.url));
 const stateFile = (cfg) => path.join(cfg.dir, '.video-kit', 'dev-server.json');
 const logFile = (cfg) => path.join(cfg.dir, '.video-kit', 'dev-server.log');
 
-async function answers(url) {
-    try {
-        return !!(await fetch(url, { signal: AbortSignal.timeout(1500) }));
-    } catch {
-        return false;
-    }
-}
-
 /** The background server this command started for the project, if its process is still that server. */
 function ours(cfg) {
     const s = readJson(stateFile(cfg));
     if (!s?.pid) return null;
     const r = spawnSync('ps', ['-o', 'command=', '-p', String(s.pid)], { encoding: 'utf8' });
-    if (r.status === 0 && /dev-server\.mjs/.test(r.stdout)) return s;
+    if (r.status === 0 && r.stdout.trimEnd().endsWith('dev-server.mjs ' + cfg.dir + ' ' + s.url)) return s;
     fs.rmSync(stateFile(cfg), { force: true });
     return null;
 }
@@ -39,7 +31,7 @@ function ours(cfg) {
 export default async function dev(args) {
     const cfg = loadConfig(args);
     const mine = ours(cfg);
-    const up = await answers(cfg.url);
+    const up = !args.stop && await serverAnswers(cfg);
 
     if (args.status) {
         if (!up) console.log(`dev server: nothing answers at ${cfg.url}${mine ? ` (pid ${mine.pid} is running but not answering; log: ${shown(logFile(cfg))})` : ''}`);
@@ -48,7 +40,7 @@ export default async function dev(args) {
         return;
     }
     if (args.stop) {
-        if (!mine) return console.log(`dev server: none started by vk dev --detach for this project${up ? ` (whatever answers at ${cfg.url} was started elsewhere: stop it there)` : ''}`);
+        if (!mine) return console.log(`dev server: none started by vk dev --detach for this project`);
         process.kill(mine.pid, 'SIGTERM');
         for (let i = 0; i < 50 && ours(cfg); i++) await sleep(100);
         fs.rmSync(stateFile(cfg), { force: true });
@@ -72,7 +64,14 @@ export default async function dev(args) {
     child.on('close', (code) => (exited = code ?? 1));
     writeJsonAtomic(stateFile(cfg), { pid: child.pid, url: cfg.url, at: new Date().toISOString() });
     for (let i = 0; i < 300 && exited === null; i++) {
-        if (await answers(cfg.url)) return console.log(`dev server: ${cfg.url} · pid ${child.pid} · log ${shown(logFile(cfg))} · stop it with vk dev --stop`);
+        let ready;
+        try { ready = await serverAnswers(cfg); }
+        catch (error) {
+            child.kill('SIGTERM');
+            fs.rmSync(stateFile(cfg), { force: true });
+            throw error;
+        }
+        if (ready) return console.log(`dev server: ${cfg.url} · pid ${child.pid} · log ${shown(logFile(cfg))} · stop it with vk dev --stop`);
         await sleep(200);
     }
     fs.rmSync(stateFile(cfg), { force: true });

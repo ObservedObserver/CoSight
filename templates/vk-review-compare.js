@@ -101,7 +101,7 @@ export function mountCompare(api) {
         clearTimeout(pollTimer);
         if (!api.ready()) { pollTimer = setTimeout(() => load(start), 300); return; }
         try {
-            const r = await fetch(url(), { method: start ? 'POST' : 'GET', cache: 'no-store' });
+            const r = await vkFetch(url(), { method: start ? 'POST' : 'GET', cache: 'no-store' });
             if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) throw new Error('unavailable');
             state = await r.json();
         } catch { state = { status: 'unavailable', reason: '' }; }

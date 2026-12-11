@@ -19,6 +19,7 @@
  * the tree, so a round that replaced a picture shows its own picture.
  */
 import fs from 'node:fs';
+import { PROJECT_HEADER, projectId } from './project-id.mjs';
 import net from 'node:net';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -94,7 +95,7 @@ export async function createTreeServer({ root, dir, base = '/', port = null, htt
             // In middleware mode Vite's client would look for its socket on a port of its own (24678, shared by every
             // such server on the machine). Hanging the child's socket on the parent's HTTP server, under the child's
             // base, keeps the page quiet; nothing is ever sent over it, since a tree is not watched.
-            ...(port ? { port, strictPort: true, open: false, hmr: false } : { middlewareMode: true, hmr: httpServer ? { server: httpServer } : false }),
+            ...(port ? { port, host: '127.0.0.1', strictPort: true, open: false, hmr: false } : { middlewareMode: true, hmr: httpServer ? { server: httpServer } : false }),
             watch: null,
             fs: { allow: [dir] },
         },
@@ -201,7 +202,7 @@ export async function serveTree(cfg, id) {
     const origin = cfg.url.replace(/\/$/, '');
     try {
         const r = await fetch(origin + '/__vk/trees', { signal: AbortSignal.timeout(2000) });
-        if (r.ok && /json/.test(r.headers.get('content-type') || '') && (await r.json()).prefix === TREE_PREFIX) {
+        if (r.ok && r.headers.get(PROJECT_HEADER) === projectId(cfg.dir) && /json/.test(r.headers.get('content-type') || '') && (await r.json()).prefix === TREE_PREFIX) {
             return { url: origin + TREE_PREFIX + id, via: 'dev server', close: async () => {} };
         }
     } catch {}
@@ -213,5 +214,5 @@ export async function serveTree(cfg, id) {
     if (!port) throw new Error('serveTree: no free port');
     const server = await createTreeServer({ root: cfg.dir, dir: checkpointDir(cfg.dir, id), port });
     await server.listen();
-    return { url: `http://localhost:${port}`, via: 'private server', close: () => server.close() };
+    return { url: `http://127.0.0.1:${port}`, via: 'private server', close: () => server.close() };
 }

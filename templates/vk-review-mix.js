@@ -50,7 +50,7 @@ export function mountMixEditor(panel, profile, audition) {
         for (const track of tracks) field(track + '-db').value = values[track + 'Db'];
     }
     async function request(values, preview = false) {
-        const response = await fetch(base + (preview ? '&preview=1' : ''), {
+        const response = await vkFetch(base + (preview ? '&preview=1' : ''), {
             method: values ? 'POST' : 'GET',
             cache: 'no-store',
             headers: values ? { 'content-type': 'application/json' } : {},

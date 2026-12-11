@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, launch, ffmpegPath, encoders, audioCodec, usableProfile, PROFILES } from './lib/core.mjs';
 import { KIT_DIR, kitPackage, locate, versionOf, useBrowsers, userConfigFile, writeUserConfig } from './lib/env.mjs';
-import { hasPluginConfigured } from './tools.mjs';
+import { hasPluginConfigured, serverAnswers } from './lib/project-id.mjs';
 
 const NODE_MIN = [20, 11];
 
@@ -81,11 +81,12 @@ export async function doctor(args) {
             parts.push('vite is not installed in the project (frozen exports and round comparison start their own server with it)');
         }
         parts.push(hasPluginConfigured(cfg.dir) ? 'review plugin configured' : 'the kit\'s Vite plugin is not in vite.config (notes written on the review page will not reach the project)');
-        let answers = false;
         try {
-            answers = !!(await fetch(cfg.url, { signal: AbortSignal.timeout(1500) }));
-        } catch {}
-        parts.push(answers ? 'dev server answering' : 'dev server not running');
+            parts.push(await serverAnswers(cfg) ? 'dev server answering' : 'dev server not running');
+        } catch (error) {
+            level = 'FAIL';
+            parts.push(error.message);
+        }
         row(level, 'project', parts.join(' · '));
     }
     if (failed) process.exitCode = 2;

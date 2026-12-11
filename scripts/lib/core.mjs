@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PROJECT_HEADER, verifyProject } from './project-id.mjs';
 import { KIT_DIR, locate, useBrowsers } from './env.mjs';
 
 export const KIT_VERSION = 3;
@@ -469,7 +470,8 @@ export async function openPage(browser, cfg, { t = 0, fps = null, scale = 1, siz
     page.on('console', (m) => m.type() === 'error' && report(`[page] ${m.text()}`));
     const cdp = await page.context().newCDPSession(page);
     const tracker = track ? await track(page, cdp) : null;
-    await page.goto(pageUrl(cfg, { t, fps }), { waitUntil: 'load' });
+    const response = await page.goto(pageUrl(cfg, { t, fps }), { waitUntil: 'load' });
+    if (response) verifyProject(cfg, response.headers()[PROJECT_HEADER], false);
     await page.waitForFunction(() => window.__director && window.__director.ready, null, { timeout: 180000 });
     // CSS animations run on the virtual clock: freeze the document timeline, the page seeks them per frame
     await cdp.send('Animation.enable');

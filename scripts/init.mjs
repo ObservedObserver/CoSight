@@ -18,15 +18,15 @@ import { KIT_DIR, kitPackage } from './lib/env.mjs';
 const TEMPLATE = path.join(KIT_DIR, 'template');
 const RENAMED = { _gitignore: '.gitignore', '_package.json': 'package.json', '_video-kit.json': 'video-kit.json' };
 
-const portFree = (port) =>
+const portFree = (port, host) =>
     new Promise((resolve) => {
         const s = net.createServer();
-        s.once('error', () => resolve(false));
-        s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
+        s.once('error', e => resolve(e.code === 'EADDRNOTAVAIL' || e.code === 'EAFNOSUPPORT'));
+        s.listen(port, host, () => s.close(() => resolve(true)));
     });
 
 async function freePort(from) {
-    for (let p = from; p < from + 200; p++) if (await portFree(p)) return p;
+    for (let p = from; p < from + 200; p++) if (await portFree(p, '127.0.0.1') && await portFree(p, '::1')) return p;
     throw new Error(`no free port from ${from}`);
 }
 

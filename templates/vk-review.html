@@ -294,6 +294,12 @@
 <audio id="audio" preload="auto"></audio>
 <script>
 const P = new URLSearchParams(location.search);
+const projectKey = P.get('vkProject');
+function vkFetch(input, init = {}) {
+  const headers = new Headers(init.headers);
+  if (projectKey) headers.set('x-vk-project', projectKey);
+  return fetch(input, { ...init, headers });
+}
 const blind = P.get('view') === 'film';
 const $ = (id) => document.getElementById(id);
 const filmLink = new URL(location.href); filmLink.searchParams.set('view', 'film'); filmLink.searchParams.delete('panel');
@@ -308,7 +314,7 @@ const outfps = Number(P.get('outfps') || 0);      // frames per second of film t
 const audioSrc = P.get('audio');
 let activeAudioSrc = audioSrc;
 const sizeHint = (P.get('size') || '').split('x').map(Number);
-const baseKey = 'vk-review:' + location.pathname + '?' + page;
+const baseKey = 'vk-review:' + (projectKey ? projectKey + ':' : '') + location.pathname + '?' + page;
 const frame = $('frame'), audio = $('audio');
 $('project-cut').textContent = page;
 // render mode: the exact picture the renderer captures (no self-scaling, no page controls); ?mode=preview for the page's own preview
@@ -627,7 +633,7 @@ $('round-new-confirm').onclick = async () => {
   if (shared || legacyServer) {
     try {
       if (writing) return;
-      const r = await fetch('/__vk/notes', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({page, round, action:'new', audio: audioSrc || undefined})});
+      const r = await vkFetch('/__vk/notes', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({page, round, action:'new', audio: audioSrc || undefined})});
       if (!r.ok) throw Error(); navigateRound((await r.json()).current);
     } catch { say('开启失败，请刷新后重试'); }
   } else {
@@ -661,7 +667,7 @@ async function refreshNotes(initial = false) {
   const params = new URLSearchParams({page,schema:'2'});
   if (!initial || P.has('round')) params.set('round', String(round));
   try {
-    const r = await fetch('/__vk/notes?' + params, {cache:'no-store'});
+    const r = await vkFetch('/__vk/notes?' + params, {cache:'no-store'});
     if (!r.ok) throw Error();
     const result = await r.json();
     if (!Array.isArray(result.history) || !Array.isArray(result.notes)) throw Error();
@@ -695,7 +701,7 @@ async function refreshNotes(initial = false) {
   readyForNotes = true; roundControls(history);
 }
 async function postChange(body) {
-  const response = await fetch('/__vk/notes', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+  const response = await vkFetch('/__vk/notes', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
   if (!response.ok) throw Error((await response.json()).error || '保存失败');
 }
 // The old server accepts a snapshot of this cut's owner file. Read it inside
@@ -703,7 +709,7 @@ async function postChange(body) {
 // Agent batches are not part of this snapshot.
 async function writeLegacyChange(action, payload) {
   const params = new URLSearchParams({page,round,schema:'2'});
-  const response = await fetch('/__vk/notes?' + params,{cache:'no-store'});
+  const response = await vkFetch('/__vk/notes?' + params,{cache:'no-store'});
   if (!response.ok) throw Error('无法读取项目意见');
   const latest = await response.json();
   if (latest.current !== round) throw Error('已切换审片轮次');
@@ -1058,7 +1064,7 @@ frame.onload = () => {
 // A dev server started before the kit had the probe answers with the page itself; the timeline then stays on plain cuts.
 async function loadProbe(win) {
   try {
-    const r = await fetch('/__vk/probe-url', { cache: 'no-store' });
+    const r = await vkFetch('/__vk/probe-url', { cache: 'no-store' });
     if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) return;
     const { url } = await r.json();
     if (!url || frame.contentWindow !== win) return;

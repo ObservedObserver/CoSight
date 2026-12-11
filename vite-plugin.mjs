@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PROJECT_HEADER, projectId } from './scripts/lib/project-id.mjs';
 import { readNotes, applyNotes, withReviewLock } from './scripts/lib/review-notes.mjs';
 
 import { rounds, startRound } from './scripts/lib/review-rounds.mjs';
@@ -238,6 +239,18 @@ export default function videoKit() {
             });
             // Waveforms of the voice and music stems behind the mix this link plays, found by naming convention.
             if (inTree) return;
+            const id = projectId(server.config.root);
+            server.middlewares.use((req, res, next) => {
+                res.setHeader(PROJECT_HEADER, id);
+                // Guard old bookmarks and a tab that outlives a server on the same port.
+                const query = new URLSearchParams(req.url.split('?')[1]);
+                const expected = query.get('vkProject') || req.headers[PROJECT_HEADER];
+                if (expected && expected !== id) {
+                    res.writeHead(409, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+                    return res.end('Wrong video-kit project. Open the current link from vk review.');
+                }
+                next();
+            });
             // Other versions of the film, on this origin, for the review page's compare view.
             server.middlewares.use(treeHost(server).middleware);
             // What changed since the round before (lib/diff-job.mjs): GET the state, POST starts the background job.

@@ -17,11 +17,11 @@ try {
     console.error(`vk dev: vite is not installed in ${dir} (npm install)`);
     process.exit(1);
 }
-const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+const host = url.hostname === '[::1]' ? '::1' : url.hostname;
 const server = await vite.createServer({
     root: dir,
     // video-kit.json decides the address, so every vk command finds the server; a taken port is an error, not a move
-    server: { port: Number(url.port || 80), strictPort: true, ...(local ? {} : { host: url.hostname }) },
+    server: { port: Number(url.port || (url.protocol === 'https:' ? 443 : 80)), strictPort: true, host },
 });
 await server.listen();
 console.log(`dev server: ${url.origin} · ${dir} · pid ${process.pid}`);

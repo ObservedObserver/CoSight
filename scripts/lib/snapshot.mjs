@@ -179,7 +179,7 @@ export async function startSnapshot(cfg) {
         logLevel: 'error',
         ...(hasPublic ? { publicDir: path.join(dir, 'public') } : {}),
         plugins: [freeze],
-        server: { port, strictPort: true, hmr: false, watch: null, open: false },
+        server: { port, host: live.hostname === '[::1]' ? '::1' : live.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost', strictPort: true, hmr: false, watch: null, open: false },
     });
     try {
         await server.listen();

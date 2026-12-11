@@ -6,6 +6,7 @@
  * vk bench [--t 30] [--frames 40] [--save]   time 1, 3 and 5 pages, recommend (and save) a worker count
  */
 import fs from 'node:fs';
+import { hasPluginConfigured, projectId, PROJECT_HEADER, verifyProject } from './lib/project-id.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { capture, deps, launch, loadConfig, openPage, otherRenders, parseTime, probeClock, readJson, resolveAudioInput, shown, step, tc } from './lib/core.mjs';
@@ -28,18 +29,6 @@ function copyReviewTemplates(dir) {
     for (const file of UI_FILES) fs.copyFileSync(path.join(KIT, 'templates', file), path.join(dir, file));
 }
 
-/** Does the project's vite.config add the kit's plugin (by path, or by package name as `video-kit/vite`)? */
-export function hasPluginConfigured(dir) {
-    for (const name of ['vite.config.ts', 'vite.config.js', 'vite.config.mjs']) {
-        const file = path.join(dir, name);
-        if (!fs.existsSync(file)) continue;
-        try {
-            if (/video-kit\/vite|videoKit\s*\(/.test(fs.readFileSync(file, 'utf8'))) return true;
-        } catch {}
-    }
-    return false;
-}
-
 export async function review(args) {
     const cfg = loadConfig(args);
     if (args['refresh-ui']) {
@@ -47,7 +36,18 @@ export async function review(args) {
         return console.log('审片界面已更新：' + shown(path.join(cfg.dir, 'vk-review.html')));
     }
     const base = new URL(cfg.url);
+    const get = async (p, method = 'GET') => {
+        try {
+            return await fetch(base.origin + p, { method, redirect: 'manual', signal: AbortSignal.timeout(3000) });
+        } catch {
+            return null;
+        }
+    };
+    // Prefer the Vite plugin's hosted /__vk/review endpoint so templates stay live without copying files into the project root.
+    const hosted = await get('/__vk/review', 'HEAD');
+    if (hosted) verifyProject(cfg, hosted.headers.get(PROJECT_HEADER), hasPluginConfigured(cfg.dir) || hosted.headers.has('x-vk-review'));
     const q = new URLSearchParams({ page: new URLSearchParams(cfg.query).toString() });
+    if (hosted?.headers.has(PROJECT_HEADER) || hasPluginConfigured(cfg.dir)) q.set('vkProject', projectId(cfg.dir));
     const pagePath = base.pathname.replace(/\/?$/, '/');
     if (pagePath !== '/') q.set('path', pagePath);
     if (cfg.size) q.set('size', cfg.size.join('x'));
@@ -88,15 +88,6 @@ export async function review(args) {
     }
     if (args.blind) q.set('view', 'film');
     if (args.t !== undefined) q.set('t', String(parseTime(args.t, '--t')));
-    const get = async (p, method = 'GET') => {
-        try {
-            return await fetch(base.origin + p, { method, signal: AbortSignal.timeout(3000) });
-        } catch {
-            return null;
-        }
-    };
-    // Prefer the Vite plugin's hosted /__vk/review endpoint so templates stay live without copying files into the project root.
-    const hosted = await get('/__vk/review', 'HEAD');
     if (hosted?.headers.get('x-vk-review') === '1') {
         console.log(`${base.origin}/__vk/review?${q}`);
         // The filmstrip in the shot lane: refresh it in the background when the film changed since it was captured.

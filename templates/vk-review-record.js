@@ -225,7 +225,7 @@ export function mountRecorder(api) {
     let mineId = null;
     async function loadTakes() {
         try {
-            const r = await fetch('/__vk/takes?' + new URLSearchParams({ page: api.page }), { cache: 'no-store' });
+            const r = await vkFetch('/__vk/takes?' + new URLSearchParams({ page: api.page }), { cache: 'no-store' });
             if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
             takes = (await r.json()).takes;
             serverOk = true;
@@ -326,7 +326,7 @@ export function mountRecorder(api) {
     }
     async function update(take, change) {
         try {
-            const r = await fetch('/__vk/takes/update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: api.page, id: take.id, ...change }) });
+            const r = await vkFetch('/__vk/takes/update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: api.page, id: take.id, ...change }) });
             const body = await r.json();
             if (!r.ok) throw new Error(body.error);
             if (change.status === 'discarded') gone.set(take.id, body);
@@ -509,7 +509,7 @@ export function mountRecorder(api) {
             if (pcm.length < sr * 0.3) throw new Error('录音太短');
             const meta = { start: Math.round(startAt * 1000) / 1000, from, details: api.dataUrl, filmAudio: api.audio.muted || $('rec-mute-film').checked ? 'muted' : 'audible',
                 sync: { trimmed: Math.round(trim * 1000) / 1000, spread: spread == null ? null : Math.round(spread * 1000) / 1000, inputLatency: latency || null, device: stream?.getAudioTracks()[0]?.label || '' } };
-            const r = await fetch('/__vk/takes?' + new URLSearchParams({ page: api.page }), { method: 'POST', headers: { 'content-type': 'audio/wav', 'x-vk-take': encodeURIComponent(JSON.stringify(meta)) }, body: wav24(pcm, sr) });
+            const r = await vkFetch('/__vk/takes?' + new URLSearchParams({ page: api.page }), { method: 'POST', headers: { 'content-type': 'audio/wav', 'x-vk-take': encodeURIComponent(JSON.stringify(meta)) }, body: wav24(pcm, sr) });
             const body = await r.json();
             if (!r.ok) throw new Error(body.error || 'HTTP ' + r.status);
             lastId = body.id; lastGone = null;
