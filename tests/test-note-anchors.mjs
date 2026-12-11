@@ -144,9 +144,15 @@ async function pageChecks(page, dir, base) {
         return { x: b.x + x * b.width, y: b.y + y * b.height };
     }
     async function checkOutline(locator, expected, label) {
-        const b = await box.boundingBox(), r = await locator.boundingBox();
-        assert.ok(r, label + ': missing outline');
-        nearRegion({ x: (r.x - b.x) / b.width, y: (r.y - b.y) / b.height, w: r.width / b.width, h: r.height / b.height }, expected, label);
+        // The previous-round panel can refit the film between two Playwright calls.
+        // Measure the box and its outline in the same layout without relaxing the tolerance.
+        await locator.waitFor({ state: 'visible' });
+        const actual = await locator.evaluate(el => {
+            const b = document.querySelector('#box').getBoundingClientRect();
+            const r = el.getBoundingClientRect();
+            return { x: (r.x - b.x) / b.width, y: (r.y - b.y) / b.height, w: r.width / b.width, h: r.height / b.height };
+        });
+        nearRegion(actual, expected, label);
     }
     const voiceLane = page.locator('.lane-label').filter({ hasText: '配音' });
     async function selectVoice() {
