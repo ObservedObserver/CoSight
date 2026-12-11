@@ -1,0 +1,9 @@
+{
+  "estimated": true,
+  "total": 11.6,
+  "lines": [
+    { "id": "l1", "text": "A film here is a web page.", "start": 0.5, "end": 3.2, "file": "" },
+    { "id": "l2", "text": "Every frame is drawn from the clock, so any frame can be drawn again, exactly.", "start": 4.3, "end": 8.6, "file": "" },
+    { "id": "l3", "text": "Change one shot, and only that part is rendered again.", "start": 9.2, "end": 11.6, "file": "" }
+  ]
+}

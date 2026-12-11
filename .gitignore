@@ -1,0 +1,7 @@
+.DS_Store
+tests/fixture/.video-kit/
+tests/fixture/out/
+tests/fixture/vk-review*.html
+tests/fixture/vk-review-*
+node_modules
+!tests/fixture/node_modules

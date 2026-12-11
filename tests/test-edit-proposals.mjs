@@ -1,0 +1,55 @@
+// Edit proposals carried by review notes: validation on save and the line `vk notes` prints for the agent. Pure Node.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { applyNotes, readNotes } from '../scripts/lib/review-notes.mjs';
+import { editLine } from '../scripts/tools.mjs';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vk-edits-'));
+fs.mkdirSync(path.join(dir, '.video-kit'));   // the review lock creates it in real use
+const page = 'comp=edits';
+let n = 0;
+const save = note => applyNotes(dir, { page, round: 0, action: 'append', notes: [{ id: 'e' + ++n, t: 10, text: '提案', ...note }] });
+const stored = () => readNotes(dir, page, 0).at(-1);
+const refuses = (note, pattern) => assert.throws(() => save(note), pattern);
+let passed = 0;
+const ok = name => { passed++; console.log('ok  ' + name); };
+try {
+    save({ edit: { type: 'text', track: 'subs', id: 'sub-3', from: '旧字幕', to: ' 新字幕 ', source: 'src/subs_zh.json', junk: 1 } });
+    assert.deepEqual(stored().edit, { type: 'text', track: 'subs', id: 'sub-3', from: '旧字幕', to: '新字幕', source: 'src/subs_zh.json' });
+    assert.equal(editLine(stored()), '编辑提案 · 改文字 · 字幕 sub-3 (src/subs_zh.json)：「旧字幕」→「新字幕」');
+    refuses({ edit: { type: 'text', track: 'subs', id: 'sub-3', from: '一样', to: '一样' } }, /一样/);
+    refuses({ edit: { type: 'text', track: 'subs', from: 'a', to: 'b' } }, /track 和 id/);
+    ok('text proposals keep only known fields, trim, and refuse a no-op');
+
+    save({ to: 20, edit: { type: 'timing', track: 'shots', id: 's1_01', end: { from: 91.88, to: 83.9 } } });
+    assert.equal(editLine(stored()), '编辑提案 · 调时间 · 镜头 s1_01：终点 01:31.88 → 01:23.90（−7.98 秒）');
+    save({ edit: { type: 'timing', track: 'shots', id: 's1_01', start: { from: 53.08, to: 53.5 }, end: { from: 91.88, to: 92 } } });
+    assert.match(editLine(stored()), /起点 00:53.08 → 00:53.50（\+0.42 秒），终点 01:31.88 → 01:32.00（\+0.12 秒）/);
+    refuses({ edit: { type: 'timing', track: 'shots', id: 's1_01' } }, /起点或终点/);
+    refuses({ edit: { type: 'timing', track: 'shots', id: 's1_01', start: { from: 5, to: 5 } } }, /不同的 from 和 to/);
+    refuses({ edit: { type: 'timing', track: 'shots', id: 's1_01', start: { from: 5, to: 9 }, end: { from: 8, to: 7 } } }, /起点要在终点之前/);
+    ok('timing proposals need a real move and a start before the end');
+
+    save({ edit: { type: 'gap', after: 's1-01', delta: 0.3004 } });
+    assert.equal(stored().edit.delta, 0.3);
+    assert.equal(editLine(stored()), '编辑提案 · 停顿 · 配音 s1-01 之后 +0.3 秒');
+    refuses({ edit: { type: 'gap', after: 's1-01', delta: 0 } }, /delta/);
+    refuses({ edit: { type: 'gap', after: 's1-01', delta: 11 } }, /delta/);
+    ok('gap proposals are rounded and bounded');
+
+    save({ t: 70, to: 85, edit: { type: 'gain', track: 'music', db: -3 } });
+    assert.equal(editLine(stored()), '编辑提案 · 音量 · 配乐 在 01:10.00–01:25.00 −3 dB');
+    refuses({ edit: { type: 'gain', track: 'music', db: -3 } }, /一段时间/);
+    refuses({ t: 1, to: 2, edit: { type: 'gain', track: 'sfx', db: -3 } }, /music 或 voice/);
+    refuses({ t: 1, to: 2, edit: { type: 'gain', track: 'music', db: 30 } }, /dB/);
+    refuses({ edit: { type: 'rotate' } }, /不认识/);
+    ok('gain proposals need a stretch, a known track and a sane level');
+
+    const before = readNotes(dir, page, 0).length;
+    assert.throws(() => applyNotes(dir, { page, round: 0, action: 'append', notes: [{ id: 'e1', t: 10, text: '提案', edit: { type: 'text', track: 'subs', id: 'sub-3', from: '旧字幕', to: '别的' } }] }), /ID 已用于其他内容/);
+    assert.equal(readNotes(dir, page, 0).length, before);
+    ok('a saved proposal cannot be silently replaced under the same id');
+    console.log(passed + ' checks passed');
+} finally { fs.rmSync(dir, { recursive: true, force: true }); }

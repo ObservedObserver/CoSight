@@ -1,0 +1,25 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Chromium for the pinned playwright-core; on Linux also the system libraries it needs
+      - run: node scripts/vk.mjs setup ${{ runner.os == 'Linux' && '--with-deps' || '' }}
+      - run: node scripts/vk.mjs doctor
+      - run: npm test

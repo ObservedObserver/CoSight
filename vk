@@ -1,0 +1,3 @@
+#!/bin/sh
+# Video kit entry: vk <command> [args]  (run from the project folder)
+exec node "$(dirname "$0")/scripts/vk.mjs" "$@"

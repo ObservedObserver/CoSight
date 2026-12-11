@@ -1,0 +1,7 @@
+{
+  "url": "http://localhost:{{port}}",
+  "query": { "comp": "film" },
+  "fps": {{fps}},
+  "preroll": 3,
+  "name": "{{name}}"
+}

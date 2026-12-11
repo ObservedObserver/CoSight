@@ -1,0 +1,6 @@
+[
+  { "a": 0.5, "b": 3.2, "t": "A film here is a web page." },
+  { "a": 4.3, "b": 6.4, "t": "Every frame is drawn from the clock," },
+  { "a": 6.4, "b": 8.6, "t": "so any frame can be drawn again, exactly." },
+  { "a": 9.2, "b": 11.6, "t": "Change one shot, and only that part is rendered again." }
+]

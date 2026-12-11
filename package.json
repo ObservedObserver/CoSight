@@ -1,0 +1,64 @@
+{
+  "name": "video-kit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Render, check and review films that are web pages: segment-cached rendering, a review page with synced audio and anchored notes, round-to-round comparison. Built for a person and a coding agent working on the same film.",
+  "bin": {
+    "vk": "scripts/vk.mjs"
+  },
+  "exports": {
+    "./vite": "./vite-plugin.mjs",
+    "./runtime": "./runtime/index.ts",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "scripts",
+    "templates",
+    "runtime",
+    "template",
+    "vite-plugin.mjs",
+    "vk",
+    "SKILL.md",
+    "THIRD_PARTY.md",
+    "docs/design-notes.md",
+    "docs/cover-film-isolation.md",
+    "docs/page-contract.md",
+    "docs/project-layout.md"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "test": "node tests/run.mjs",
+    "doctor": "node scripts/vk.mjs doctor"
+  },
+  "dependencies": {
+    "@fontsource/inter-tight": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "ffmpeg-static": "^5.3.0",
+    "playwright-core": "1.61.0"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18",
+    "vite": ">=6"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "vite": "^6.4.4"
+  },
+  "license": "Apache-2.0"
+}
