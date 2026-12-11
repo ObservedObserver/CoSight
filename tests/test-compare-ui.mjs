@@ -102,10 +102,11 @@ async function coldDiff(page, url, vk) {
 
     // The page POSTs on a cold GET. Deliver a real in-progress GET from our CLI run as its first response.
     // Holding that snapshot also lets a fast fixture exercise the percentage before the next normal poll.
-    const gate = Promise.withResolvers();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
     const endpoint = '**/__vk/diff?**';
     await page.route(endpoint, async route => {
-        const response = await gate.promise;
+        const response = await gate;
         if (response) await route.fulfill({ response });
         else await route.abort();
     }, { times: 1 });
@@ -125,7 +126,7 @@ async function coldDiff(page, url, vk) {
             first = await response.json();
             if (finished) await job; // surface a CLI error even if no lock was ever written
             if (finished || first.status === 'ready' || (first.status === 'building' && first.progress > 0)) {
-                gate.resolve(response);
+                release(response);
                 break;
             }
             await response.dispose();
@@ -144,7 +145,7 @@ async function coldDiff(page, url, vk) {
             await toggle.locator('.n').innerText() === String(diff.hunks.length) &&
             await page.evaluate(() => performance.timeOrigin) === documentStart);
         return diff;
-    } finally { gate.resolve(); await job; }
+    } finally { release(); await job; }
 }
 
 async function panel(page, hunks) {
