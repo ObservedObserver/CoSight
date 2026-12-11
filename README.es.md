@@ -10,7 +10,7 @@ CoSight trabaja con vídeos creados como páginas web. La plantilla de React y V
 
 ## Inicio rápido
 
-Necesitas Node.js 20.11 o posterior y npm. Recomendamos empezar en macOS. En Linux se usa renderizado por software. Windows no es compatible. La interfaz de revisión está en chino. Durante la instalación se descargan FFmpeg y Chromium.
+Instala Node.js 20.11 o una versión posterior y npm. El comando `cosight setup` descarga FFmpeg y Chromium.
 
 Ejecuta estos comandos en el directorio donde quieras crear el proyecto.
 
@@ -25,9 +25,9 @@ npx cosight check
 npx cosight review
 ```
 
-Abre la URL que imprime el último comando. El ejemplo dura 12 segundos e incluye los tiempos de la narración, pero no contiene un archivo de audio.
+Abre la URL que muestra el último comando, reproduce el vídeo de ejemplo de 12 segundos y consulta las marcas de narración en la línea de tiempo.
 
-El [paquete cosight](https://www.npmjs.com/package/cosight) incluye el comando `cosight` y su alias `vk`. Ejecuta `npx vk` solo después de instalar las dependencias del proyecto para evitar descargar otro paquete de npm llamado `vk`.
+El [paquete cosight](https://www.npmjs.com/package/cosight) incluye el comando `cosight` y su alias `vk`. Una vez instaladas las dependencias del proyecto, puedes usar `npx vk` en el directorio del proyecto.
 
 ## Prueba una revisión
 

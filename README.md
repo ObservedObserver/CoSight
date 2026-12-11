@@ -10,7 +10,7 @@ CoSight works with videos built as web pages. The included React and Vite templa
 
 ## Quick start
 
-You’ll need Node.js 20.11 or later and npm. We recommend macOS. Linux uses software rendering. Windows is unsupported. The review interface is in Chinese. Setup downloads FFmpeg and Chromium.
+Install Node.js 20.11 or later and npm. The `cosight setup` command downloads FFmpeg and Chromium.
 
 Run these commands in a directory where you want to create a new project.
 
@@ -25,9 +25,9 @@ npx cosight check
 npx cosight review
 ```
 
-Open the URL printed by the last command. The 12-second demo includes narration timings but no audio file.
+Open the URL printed by the last command to explore the 12-second demo and its narration markers on the timeline.
 
-The [cosight package](https://www.npmjs.com/package/cosight) includes the `cosight` command and its short alias `vk`. Use `npx vk` only after installing the project dependencies. The npm package named `vk` is unrelated.
+The [cosight package](https://www.npmjs.com/package/cosight) provides the `cosight` command and its short alias `vk`. After installing the project dependencies, you can use `npx vk` in the project directory.
 
 ## Try a review
 

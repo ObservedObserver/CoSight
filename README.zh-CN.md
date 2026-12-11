@@ -10,7 +10,7 @@ CoSight 适合审看以网页形式制作的视频。自带的 React 和 Vite �
 
 ## 快速开始
 
-需要 Node.js 20.11 或更新版本和 npm。建议先在 macOS 上试用。Linux 使用软件渲染，暂不支持 Windows。审片界面使用中文。安装过程中会下载 FFmpeg 和 Chromium。
+请先安装 Node.js 20.11 或更高版本和 npm。运行 `cosight setup` 时会下载 FFmpeg 和 Chromium。
 
 进入准备存放新工程的目录，依次执行以下命令。
 
@@ -25,9 +25,9 @@ npx cosight check
 npx cosight review
 ```
 
-打开最后一条命令输出的链接。示例长 12 秒，包含配音时间标记，没有音频文件。
+打开最后一条命令输出的链接，播放 12 秒的示例视频，在时间线上查看配音标记。
 
-[cosight 安装包](https://www.npmjs.com/package/cosight) 提供 `cosight` 命令和简写 `vk`。请先装好工程依赖再运行 `npx vk`，以免误装 npm 上无关的同名包。
+[cosight 安装包](https://www.npmjs.com/package/cosight) 提供 `cosight` 命令和简写 `vk`。安装工程依赖后，就可以在工程目录里使用 `npx vk`。
 
 ## 试着改一个镜头
 
