@@ -113,7 +113,7 @@ export async function review(args) {
     console.log(`${base.origin}/vk-review.html?${q}`);
     if (!args.blind) {
         const r = await get('/__vk/notes');
-        if (!r || !/json/.test(r.headers.get('content-type') || '')) console.log('note: notes written on the page stay in the browser here; add the kit\'s Vite plugin to the project to read them with `vk notes` (SKILL.md, 项目接入)');
+        if (!r || !/json/.test(r.headers.get('content-type') || '')) console.log('note: notes written on the page stay in the browser here; add the kit\'s Vite plugin to the project to read them with `vk notes` (README.md, Use an existing project)');
     }
 }
 

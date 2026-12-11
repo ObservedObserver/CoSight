@@ -62,7 +62,7 @@ function projects(root, depth = 0) {
         ? [{ root, configFile: path.join(root, config.name) }] : [];
     if (depth < 5) {
         for (const entry of entries) {
-            if (!entry.isDirectory() || ['node_modules', '.video-kit', '.claude', '.shared', 'archive', '.git'].includes(entry.name)) continue;
+            if (!entry.isDirectory() || entry.name.startsWith('.') || ['node_modules', 'archive'].includes(entry.name)) continue;
             found.push(...projects(path.join(root, entry.name), depth + 1));
         }
     }
@@ -147,7 +147,7 @@ async function inspect(page, record) {
 }
 
 async function main() {
-    // --workspace: the folder whose film projects (every video-kit.json below it) are opened; the current folder by default
+    // --workspace: the folder whose film projects (skips hidden subdirectories, archives and dependencies) are opened; the current folder by default
     const { values } = parseArgs({ options: { only: { type: 'string' }, json: { type: 'string' }, workspace: { type: 'string' } } });
     const workspace = path.resolve(values.workspace || process.cwd());
     let output;
@@ -155,7 +155,7 @@ async function main() {
         const target = path.resolve(values.json);
         output = fs.existsSync(target) ? fs.realpathSync(target) : path.join(fs.realpathSync(path.dirname(target)), path.basename(target));
         const roots = [kit, os.tmpdir(), '/tmp'].map(p => fs.realpathSync(p));
-        if (!roots.some(p => output.startsWith(p + path.sep))) throw new Error('Write the JSON inside the worktree or a temporary directory');
+        if (!roots.some(p => output.startsWith(p + path.sep))) throw new Error('Write the JSON inside the kit directory or a temporary directory');
     }
     const targets = projects(workspace).filter(p => path.relative(workspace, p.root).includes(values.only || ''))
         .sort((a, b) => a.root.localeCompare(b.root));

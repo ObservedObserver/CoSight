@@ -5,8 +5,7 @@
  *   --title T     the page title (default: the name)
  *   --port P      dev server port (default: the first free one from 5173)
  *   --size WxH    frame size (default 1920x1080)        --fps F   frame rate (default 60)
- *   --kit SPEC    how the project depends on the kit: a version range or a file: path. Default: the kit's own
- *                 version when it runs from an install, a file: path to this checkout otherwise.
+ *   --kit SPEC    dependency spec. Defaults to file: pointing at this checkout. Required from an installed copy.
  *   --force       write into a folder that already has files (existing files are still never overwritten)
  */
 import fs from 'node:fs';
@@ -48,10 +47,13 @@ export default async function init(args) {
     const port = args.port !== undefined ? Number(args.port) : await freePort(5173);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port must be a port number (got ${args.port})`);
     const installed = KIT_DIR.split(path.sep).includes('node_modules');
+    if ((installed || args.kit !== undefined) && (typeof args.kit !== 'string' || !args.kit.trim())) {
+        throw new Error('Pass --kit file:/absolute/path/to/video-kit.tgz or run vk init from the source checkout.');
+    }
     const values = {
         name, title: String(args.title ?? name), port, width, height, fps,
         kitName: pkg.name ?? 'video-kit',
-        kitSpec: String(args.kit ?? (installed && pkg.version ? `^${pkg.version}` : `file:${KIT_DIR}`)),
+        kitSpec: args.kit ?? `file:${KIT_DIR}`,
     };
 
     fs.mkdirSync(dir, { recursive: true });
