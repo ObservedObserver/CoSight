@@ -23,7 +23,9 @@
     "docs/design-notes.md",
     "docs/cover-film-isolation.md",
     "docs/page-contract.md",
-    "docs/project-layout.md"
+    "docs/project-layout.md",
+    "docs/agent-guide.md",
+    "adapters/codex/AGENTS.md"
   ],
   "engines": {
     "node": ">=20.11"

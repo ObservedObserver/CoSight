@@ -1,0 +1,14 @@
+{
+  "name": "video-kit-local",
+  "owner": {
+    "name": "video-kit contributors"
+  },
+  "plugins": [
+    {
+      "name": "video-kit",
+      "source": "./adapters/claude-code",
+      "description": "Guide a video-kit project through review, revision and export."
+    }
+  ],
+  "description": "Local installation of the video-kit film review skill."
+}

@@ -35,3 +35,20 @@ See [third-party software](THIRD_PARTY.md) for dependency and binary notices.
 ## License
 
 The kit is licensed under the [Apache License, Version 2.0](LICENSE).
+
+## Agent integrations
+
+The local CLI and [agent guide](docs/agent-guide.md) work without a particular agent. Install the film dependency first. The following optional adapters are in the source checkout.
+
+**Codex.** Merge the section in `adapters/codex/AGENTS.md` into the film project's instructions. Preserve the project's existing guidance.
+
+**Claude Code.** From the kit checkout, use a session-only plugin with `claude --plugin-dir "$PWD/adapters/claude-code"`. For a persistent installation from a local checkout run
+
+```sh
+claude plugin marketplace add "$PWD"
+claude plugin install video-kit@video-kit-local
+```
+
+In the film directory start a new session and invoke `/video-kit:film`. The plugin supplies instructions. The Vite plugin in the film's dev server is what saves review notes. Keep the checkout available for the local marketplace.
+
+For multiple films use a different `--port` for each project. Restart old preview servers after upgrades. New review links carry an identifier derived from the local project path. A stale link should be regenerated after moving a project.

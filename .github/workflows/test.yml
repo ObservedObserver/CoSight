@@ -23,3 +23,4 @@ jobs:
       - run: node scripts/vk.mjs setup ${{ runner.os == 'Linux' && '--with-deps' || '' }}
       - run: node scripts/vk.mjs doctor
       - run: npm test
+      - run: sh tests/test-install.sh

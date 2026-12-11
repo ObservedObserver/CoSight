@@ -109,3 +109,7 @@ node tests/test-note-anchors.mjs
 在 kit 根目录运行 `node tests/test-compare-ui.mjs`。它在 4699 端口用临时四镜头测试片建立两轮审片，核对比对进度、四种看法的逐帧同步、改动点、意见答复、历史画面与混音，以及退出后的快捷键、录音和框选。退出码是失败断言数。
 
 在没有渲染任务时运行 `node tests/accept-diff.mjs --project <工程一> --project <工程二> --json /tmp/vk-noise.json`。每个工程单独扫描当前画面和冻结副本，报告采样帧数、扫描秒数、含视频的帧数和慢速复核前后的改动数。复核后仍有差异时列出成片时间段。工程参数可重复，JSON 可省略，退出码是失败工程数。两条命令均需可用的 Playwright Chromium。
+
+## 工程隔离与真实安装
+
+`node tests/test-project-routing.mjs` 验证双工程、同端口拒绝、旧链接、编辑器预览及回环地址。运行 `sh tests/test-install.sh` 额外验证源码链接与 npm 压缩包两条安装路径。这一步需要联网下载依赖和已完成的浏览器安装。
