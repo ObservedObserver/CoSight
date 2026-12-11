@@ -2,7 +2,7 @@
 
 ## 准备和整套运行
 
-在 kit 根目录：
+在独立检出的 kit 根目录依次运行。等 `npm test` 完成后再运行 `sh tests/test-install.sh`，并行运行可能会占用同一个预览端口。
 
 ```bash
 npm install            # kit 自己的依赖，加上测试工程用的 vite、react 和字体

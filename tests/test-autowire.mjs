@@ -116,7 +116,7 @@ async function checkStems() {
 
 async function serve() {
     // Only the private probe copy is touched by the cache-busting check. All other
-    // templates and libraries come straight from the worktree, via the normal VK_KIT_DEV route.
+    // templates and libraries come straight from the source checkout, via the normal VK_KIT_DEV route.
     const copy = path.join(temp, 'kit');
     const templates = path.join(copy, 'templates');
     fs.mkdirSync(templates, { recursive: true });

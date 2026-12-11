@@ -23,8 +23,11 @@ function ours(cfg) {
     const s = readJson(stateFile(cfg));
     if (!s?.pid) return null;
     const r = spawnSync('ps', ['-o', 'command=', '-p', String(s.pid)], { encoding: 'utf8' });
-    if (r.status === 0 && r.stdout.trimEnd().endsWith('dev-server.mjs ' + cfg.dir + ' ' + s.url)) return s;
-    fs.rmSync(stateFile(cfg), { force: true });
+    // New servers use a canonical directory. Also recognize older exact-path records.
+    const roots = [cfg.dir, fs.realpathSync(cfg.dir)];
+    if (r.status === 0 && roots.some(dir => r.stdout.trimEnd().endsWith('dev-server.mjs ' + dir + ' ' + s.url))) return s;
+    // A different path spelling or an unavailable ps is not proof that the server exited.
+    if (r.status === 1 && !r.stdout.trim() && !r.stderr.trim()) fs.rmSync(stateFile(cfg), { force: true });
     return null;
 }
 
@@ -49,7 +52,7 @@ export default async function dev(args) {
     if (up) return console.log(`dev server: already answering at ${cfg.url}${mine ? ` (pid ${mine.pid})` : ''}`);
 
     if (!args.detach) {
-        const child = spawn(process.execPath, [SERVER, cfg.dir, cfg.url], { stdio: 'inherit' });
+        const child = spawn(process.execPath, [SERVER, fs.realpathSync(cfg.dir), cfg.url], { stdio: 'inherit' });
         for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
         const code = await new Promise((resolve) => child.on('close', resolve));
         process.exitCode = code ?? 0;
@@ -57,7 +60,7 @@ export default async function dev(args) {
     }
     fs.mkdirSync(path.dirname(logFile(cfg)), { recursive: true });
     const log = fs.openSync(logFile(cfg), 'w');
-    const child = spawn(process.execPath, [SERVER, cfg.dir, cfg.url], { detached: true, stdio: ['ignore', log, log] });
+    const child = spawn(process.execPath, [SERVER, fs.realpathSync(cfg.dir), cfg.url], { detached: true, stdio: ['ignore', log, log] });
     child.unref();
     fs.closeSync(log);
     let exited = null;

@@ -10,8 +10,8 @@ const url = new URL(address);
 let vite;
 try {
     vite = await viteOf(dir);
-} catch {
-    console.error(`vk dev: vite is not installed in ${dir} (npm install)`);
+} catch (error) {
+    console.error(`vk dev: cannot load Vite in ${dir} (check npm install): ${error.message}`);
     process.exit(1);
 }
 const host = url.hostname === '[::1]' ? '::1' : url.hostname;

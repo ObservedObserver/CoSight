@@ -69,6 +69,18 @@ try {
         assert.equal((await fetch(address(b))).headers.get('x-vk-project'),projectId(b));
         assert.match(await cli(b,'dev','--stop'),/stopped/);
     }
+    const alias = path.join(temp, 'alias for b');
+    fs.symlinkSync(b, alias, 'dir');
+    const state = path.join(b, '.video-kit/dev-server.json');
+    setAddress(b,original);
+    for (const [start, stop] of [[b, alias], [alias, b]]) {
+        await cli(temp, 'dev', '--detach', '--project', start);
+        assert.match(await cli(temp, 'dev', '--status', '--project', stop), /started by vk dev/);
+        assert(fs.existsSync(state));
+        assert.match(await cli(temp, 'dev', '--stop', '--project', stop), /stopped/);
+        assert(!fs.existsSync(state));
+        await assert.rejects(fetch(original, { signal: AbortSignal.timeout(1500) }));
+    }
     console.log('project routing passed');
 } finally {
     await editor?.close();

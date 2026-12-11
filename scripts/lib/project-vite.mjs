@@ -8,5 +8,7 @@ import { pathToFileURL } from 'node:url';
 export async function viteOf(root) {
     const req = createRequire(path.join(root, 'package.json'));
     const mod = await import(pathToFileURL(req.resolve('vite')).href);
-    return typeof mod.createServer === 'function' ? mod : mod.default;
+    const vite = typeof mod.createServer === 'function' ? mod : mod.default;
+    if (typeof vite?.createServer !== 'function') throw new Error('The project Vite module has no createServer export');
+    return vite;
 }

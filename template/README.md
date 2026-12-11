@@ -9,8 +9,13 @@ npx vk dev --detach     # the dev server (npx vk dev --stop ends it)
 npx vk review           # prints the review page's address: play, scrub, write notes on the picture
 npx vk check            # walks the whole film looking for errors and blank stretches
 npx vk stills 1,5,10    # a contact sheet of these moments
-npx vk stage export --by "ship it"   # final renders are refused until someone asked for an export
-npx vk render --profile final        # out/kit/{{name}}-final.mp4
+```
+
+Only export after the user explicitly requests a final file. Set `EXPORT_REQUEST` to their exact words before running these commands. Leave it unset for a draft.
+
+```bash
+npx vk stage export --by "${EXPORT_REQUEST:?An explicit export request is required}" && \
+  npx vk render --profile final        # out/kit/{{name}}-final.mp4
 ```
 
 Where things are:
