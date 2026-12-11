@@ -62,7 +62,7 @@ function projects(root, depth = 0) {
         ? [{ root, configFile: path.join(root, config.name) }] : [];
     if (depth < 5) {
         for (const entry of entries) {
-            if (!entry.isDirectory() || ['node_modules', '.claude', '.shared', 'archive', '.git'].includes(entry.name)) continue;
+            if (!entry.isDirectory() || ['node_modules', '.video-kit', '.claude', '.shared', 'archive', '.git'].includes(entry.name)) continue;
             found.push(...projects(path.join(root, entry.name), depth + 1));
         }
     }
