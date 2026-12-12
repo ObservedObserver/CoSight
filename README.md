@@ -29,6 +29,14 @@ Open the URL printed by the last command to explore the 12-second demo and its n
 
 The [cosight package](https://www.npmjs.com/package/cosight) provides the `cosight` command and its short alias `vk`. After installing the project dependencies, you can use `npx vk` in the project directory.
 
+## Interface language
+
+The review page supports English and Simplified Chinese. It follows your browser’s language on the first visit and defaults to English if neither language matches. Use the language menu in the top bar to change it. The browser remembers your choice for that preview address. Switching reloads the page at the current playhead and keeps your note draft.
+
+Run `npx vk review --lang en` or `npx vk review --lang zh` to open a link in a specific language. The link takes priority over the browser preference. Both links share the same cut, notes and review round. Film text, captions and recordings stay as authored.
+
+The CLI follows the system locale. Use `--lang` for one command, such as `npx vk notes --lang zh`, or set `COSIGHT_LANG=en` or `COSIGHT_LANG=zh` in your shell. After upgrading, restart the preview server and run `npx vk review` to update existing review pages.
+
 ## Try a review
 
 1. Pause near 5.32 seconds, press **M**, type “Make the blue dot bigger” and press **Enter**.

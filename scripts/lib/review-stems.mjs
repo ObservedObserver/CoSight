@@ -1,3 +1,4 @@
+import { msg } from './i18n.mjs';
 /**
  * The voice and music stems behind a mix, found by the projects' naming convention, with display waveforms.
  * The review timeline draws them under the voice lines and as the music lane, with no per-project configuration.
@@ -65,19 +66,19 @@ export async function stemsResponse(cfg, audioPath) {
     const rel = file => path.relative(cfg.dir, file).split(path.sep).join('/');
     const wave = async (file, what) => {
         try { return { file: rel(file), wave: await waveform(file, ffmpeg, cache) }; }
-        catch { reply.warnings.push(what + '的波形读不出来：' + rel(file)); return null; }
+        catch { reply.warnings.push(what + msg('stems.wave') + rel(file)); return null; }
     };
-    if (found.voice) reply.voice = await wave(found.voice, '人声');
+    if (found.voice) reply.voice = await wave(found.voice, msg('track.vocals'));
     if (found.music) {
-        reply.music = await wave(found.music, '配乐');
+        reply.music = await wave(found.music, msg('track.music'));
         if (reply.music && found.musicChoices.length > 1 && !found.variant.length) reply.music.choices = found.musicChoices.map(rel);
     }
     // No separate voice: the mix itself still shows where the speech is.
-    if (!reply.voice && fs.existsSync(audioPath)) reply.mix = await wave(audioPath, '混音');
+    if (!reply.voice && fs.existsSync(audioPath)) reply.mix = await wave(audioPath, msg('track.mix'));
     // The picture follows src/vo_<voTag>.json; a link that plays another version's mix will not line up.
     const sameVersion = (a, b) => a === b || a.startsWith(b + '-') || b.startsWith(a + '-');   // v3 and v3-103, but not v2 and v20
     if (found.tag && found.voTag && !sameVersion(found.tag, found.voTag)) {
-        reply.warnings.push(`画面按 ${found.voTag} 的配音时间表排，这条链接播放的是 ${found.tag} 的混音，声音和画面可能对不上。`);
+        reply.warnings.push(msg('stems.mismatch', found.voTag, found.tag));
     }
     return reply;
 }

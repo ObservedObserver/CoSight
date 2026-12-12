@@ -1,3 +1,4 @@
+import { msg } from './i18n.mjs';
 // A cut's saved track gains resolve to the same immutable audio file for review and muxing.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +19,7 @@ function sortedQuery(query) {
 function projectUrl(root, file) {
     const relative = path.relative(root, file);
     if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
-        throw new Error('混音编辑的音频素材须位于本项目中');
+        throw new Error(msg('mix.paths'));
     }
     return '/' + relative.split(path.sep).map(encodeURIComponent).join('/');
 }
@@ -61,7 +62,7 @@ function settingsFile(profile) {
 
 function validateGains({ voiceDb, musicDb }) {
     for (const db of [voiceDb, musicDb]) {
-        if (!Number.isInteger(db) || db < -24 || db > 0) throw new Error('分轨音量须为 −24 至 0 dB 的整数');
+        if (!Number.isInteger(db) || db < -24 || db > 0) throw new Error(msg('mix.gain'));
     }
 }
 
@@ -70,13 +71,13 @@ function readSettings(profile) {
     if (!fs.existsSync(file)) return { ...neutral };
     const value = JSON.parse(fs.readFileSync(file, 'utf8'));
     validateGains(value);
-    if (!Number.isSafeInteger(value.revision) || value.revision < 0) throw new Error('项目混音设置版本无效');
+    if (!Number.isSafeInteger(value.revision) || value.revision < 0) throw new Error(msg('mix.revision'));
     return value;
 }
 
 function checkRevision(current, requested) {
     if (requested !== current.revision) {
-        throw Object.assign(new Error('设置已在其他页面更新，请重新载入'), { status: 409 });
+        throw Object.assign(new Error(msg('mix.stale')), { status: 409 });
     }
 }
 

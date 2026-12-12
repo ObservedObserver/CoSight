@@ -164,7 +164,7 @@ async function serve() {
 
 async function browserChecks(base) {
     browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1400, height: 900 } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     async function open(comp, speed = 1, audio = '/out/mix-v2.wav', details) {

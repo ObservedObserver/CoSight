@@ -35,7 +35,7 @@ if (missing.length) {
 function runOne(file) {
     return new Promise((resolve) => {
         const t0 = Date.now();
-        const child = spawn(process.execPath, [path.join(here, file), ...(EXTRA_ARGS[file] || [])], { cwd: kit, stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(process.execPath, [path.join(here, file), ...(EXTRA_ARGS[file] || [])], { cwd: kit, env: { ...process.env, COSIGHT_LANG: '', LC_ALL: 'en_US.UTF-8' }, stdio: ['ignore', 'pipe', 'pipe'] });
         let out = '';
         child.stdout.on('data', (d) => (out += d));
         child.stderr.on('data', (d) => (out += d));

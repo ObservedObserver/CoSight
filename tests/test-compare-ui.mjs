@@ -302,7 +302,7 @@ async function navigation(page, [first, last]) {
     // is the clock, and headless Chromium now and then leaves a fully buffered element "buffering" after play follows a
     // seek (readyState 2, currentTime frozen): the page then rightly holds the picture, and the loop never gets to wrap.
     const quietUrl = new URL(page.url()); quietUrl.searchParams.delete('audio'); quietUrl.searchParams.delete('t');
-    const quiet = await page.context().browser().newPage({ viewport: page.viewportSize() });
+    const quiet = await page.context().browser().newPage({ locale: 'zh-CN', viewport: page.viewportSize() });
     try {
         await quiet.goto(quietUrl.href);
         await quiet.waitForFunction(() => window.__vkCompare?.state().status === 'ready' && !document.getElementById('cmp-toggle').disabled);
@@ -521,7 +521,7 @@ async function run() {
         const url = await review(2);
         browser = await chromium.launch({ headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
         // Both full-height pictures fit side by side, so the relative width assertion measures the two-column layout.
-        const page = await browser.newPage({ viewport: { width: 3200, height: 800 }, permissions: ['microphone'] });
+        const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 3200, height: 800 }, permissions: ['microphone'] });
         page.setDefaultTimeout(12000);
         page.on('pageerror', e => errors.push('page: ' + e.stack));
         page.on('console', m => {

@@ -10,6 +10,7 @@ const NM = fs.realpathSync(path.join(FX, 'node_modules'));
 const { createServer } = await import(path.join(NM, 'vite/dist/node/index.js'));
 (await import('../scripts/lib/env.mjs')).useBrowsers();   // before playwright-core loads: it reads the folder once
 const { chromium } = (await import(path.join(NM, 'playwright-core/index.js'))).default;
+const { UI_FILES } = await import(path.join(KIT, 'scripts/lib/i18n.mjs'));
 const videoKit = (await import(path.join(KIT, 'vite-plugin.mjs'))).default;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const vk = (...args) => new Promise((res) => { const p = spawn('node', [path.join(KIT, 'scripts/vk.mjs'), ...args, '--project', FX], { stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('close', (code) => res({ code, out: o.trim() })); });
@@ -33,14 +34,14 @@ try {
 
     r = await vk('review');
     const url = r.out.split('\n')[0];
-    const noCopiedTemplates = ['vk-review.html', 'vk-review-inspector.js', 'vk-review-inspector.css', 'vk-review-mix.js'].every(f => !fs.existsSync(path.join(FX, f)));
+    const noCopiedTemplates = UI_FILES.every(f => !fs.existsSync(path.join(FX, f)));
     const dataInDotDir = new URL(url).searchParams.get('details')?.startsWith('.video-kit/review-data/') && !fs.readdirSync(FX).some(n => /^vk-review-data-.*\.json$/.test(n));
     ok('review: serves hosted /__vk/review without copying templates or polluting project root', /^http:\/\/localhost:4699\/__vk\/review/.test(url) && !/note:/.test(r.out) && noCopiedTemplates && dataInDotDir, r.out);
     const font = await fetch(new URL('/__vk/font/inter-tight-latin-400-normal.woff2', url));
     const badFont = await fetch(new URL('/__vk/font/..%2F..%2Fpackage.json', url));
     ok('review: UI fonts come from the project\'s @fontsource packages', font.status === 200 && font.headers.get('content-type') === 'font/woff2' && (await font.arrayBuffer()).byteLength > 1000 && badFont.status === 404);
     const browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage();
+    const page = await browser.newPage({ locale: 'zh-CN' });
     await page.goto(url + '&t=4');
     await page.waitForFunction(() => document.getElementById('time').textContent.startsWith('00:04.00'), null, { timeout: 20000 });
     await page.click('#notes-tab');
@@ -51,10 +52,10 @@ try {
     r = await vk('notes');
     ok('notes: the agent reads what the user wrote, with the film time', /review notes: 1/.test(r.out) && /00:04\.00  这个绿色太刺眼/.test(r.out), r.out);
     // a second visit starts from the project's copy
-    const page2 = await (await browser.newContext()).newPage();
+    const page2 = await (await browser.newContext({ locale: 'en-US' })).newPage();
     await page2.goto(url);
     await page2.waitForFunction(() => document.querySelectorAll('.note').length === 1, null, { timeout: 20000 });
-    ok('review: a fresh browser shows the saved note', true);
+    ok('review: an English browser shows the note saved in Chinese', await page2.textContent('#save') === 'Save' && await page2.textContent('.note .m') === '这个绿色太刺眼');
     await page.click('#rate-pill');
     await page.fill('#rate', '1.03');
     await page.locator('#rate').press('Enter');
@@ -94,7 +95,7 @@ try {
     ok('review: with no server, says to start it', /nothing answers/.test(r.out), r.out);
 } finally {
     fs.writeFileSync(cd, orig);
-    for (const f of ['out', '.video-kit', 'vk-review.html', 'vk-review-inspector.js', 'vk-review-inspector.css', 'vk-review-mix.js', ...fs.readdirSync(FX).filter(n => /^vk-review-data-.*\.json$/.test(n))]) fs.rmSync(path.join(FX, f), { recursive: true, force: true });
+    for (const f of ['out', '.video-kit', ...UI_FILES, ...fs.readdirSync(FX).filter(n => /^vk-review-data-.*\.json$/.test(n))]) fs.rmSync(path.join(FX, f), { recursive: true, force: true });
 }
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);

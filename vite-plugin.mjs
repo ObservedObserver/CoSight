@@ -1,3 +1,4 @@
+import { msg, withLanguage, UI_FILES } from './scripts/lib/i18n.mjs';
 /**
  * Vite plugin of the video kit: lets the review page (vk review) save its notes into the project, where the agent
  * reads them with `vk notes`. Add it to a project's vite.config:
@@ -34,25 +35,16 @@ import { stemsResponse } from './scripts/lib/review-stems.mjs';
 import { thumbsMiddleware, thumbsFileGuard } from './scripts/lib/review-thumbs.mjs';
 import { TREE_PREFIX, treeHost, treesServable } from './scripts/lib/tree-server.mjs';
 import { checkpointOf, createCheckpoint } from './scripts/lib/trees.mjs';
-import { diffStatus, startDiff } from './scripts/lib/diff-job.mjs';
+import { diffStatus, startDiff, describeChange } from './scripts/lib/diff-job.mjs';
 
 const TEMPLATES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'templates');
-const HOSTED_UI = new Map([
-    ['/__vk/review', ['vk-review.html', 'text/html; charset=utf-8']],
-    ['/__vk/vk-review-inspector.js', ['vk-review-inspector.js', 'text/javascript; charset=utf-8']],
-    ['/__vk/vk-review-inspector.css', ['vk-review-inspector.css', 'text/css; charset=utf-8']],
-    ['/__vk/vk-review-mix.js', ['vk-review-mix.js', 'text/javascript; charset=utf-8']],
-    ['/__vk/vk-review-record.js', ['vk-review-record.js', 'text/javascript; charset=utf-8']],
-    ['/__vk/vk-review-pick.js', ['vk-review-pick.js', 'text/javascript; charset=utf-8']],
-    ['/__vk/vk-review-compare.js', ['vk-review-compare.js', 'text/javascript; charset=utf-8']],
-    ['/vk-review.html', ['vk-review.html', 'text/html; charset=utf-8']],
-    ['/vk-review-compare.js', ['vk-review-compare.js', 'text/javascript; charset=utf-8']],
-    ['/vk-review-inspector.js', ['vk-review-inspector.js', 'text/javascript; charset=utf-8']],
-    ['/vk-review-inspector.css', ['vk-review-inspector.css', 'text/css; charset=utf-8']],
-    ['/vk-review-mix.js', ['vk-review-mix.js', 'text/javascript; charset=utf-8']],
-    ['/vk-review-record.js', ['vk-review-record.js', 'text/javascript; charset=utf-8']],
-    ['/vk-review-pick.js', ['vk-review-pick.js', 'text/javascript; charset=utf-8']],
-]);
+const HOSTED_UI = new Map();
+for (const file of UI_FILES) {
+    const type = file.endsWith('.html') ? 'text/html' : file.endsWith('.css') ? 'text/css' : 'text/javascript';
+    const asset = [file, type + '; charset=utf-8'];
+    HOSTED_UI.set('/' + file, asset);
+    HOSTED_UI.set('/__vk/' + (file === 'vk-review.html' ? 'review' : file), asset);
+}
 
 // The film page's own modules, read by convention for the review timeline (templates/vk-review-probe.js). A virtual
 // module, so Vite resolves its imports to the same module instances the film is running.
@@ -109,19 +101,19 @@ async function mixMiddleware(root, req, res) {
         const params = new URL(req.url, 'http://localhost').searchParams;
         const cfg = loadConfig({ project: root });
         const profile = mixProfiles(cfg).find(p => p.id === params.get('id'));
-        if (!profile) throw jsonError(404, '这条剪辑尚未接入混音编辑');
+        if (!profile) throw jsonError(404, msg('api.mix'));
         if (req.method === 'GET') return send(200, await mixResponse(profile));
         if (req.method !== 'POST') throw jsonError(405, 'GET or POST');
-        if (!isSameOrigin(req)) throw jsonError(403, '仅支持当前审片页');
-        if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw jsonError(415, '需要 JSON 设置');
+        if (!isSameOrigin(req)) throw jsonError(403, msg('api.origin'));
+        if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw jsonError(415, msg('api.settings'));
         let body = '';
         for await (const chunk of req) {
             body += chunk;
-            if (body.length > 4096) throw jsonError(413, '设置过大');
+            if (body.length > 4096) throw jsonError(413, msg('api.size'));
         }
         let edits;
-        try { edits = JSON.parse(body); } catch { throw jsonError(400, '设置格式无效'); }
-        if (!edits || typeof edits !== 'object' || Array.isArray(edits)) throw jsonError(400, '设置格式无效');
+        try { edits = JSON.parse(body); } catch { throw jsonError(400, msg('api.format')); }
+        if (!edits || typeof edits !== 'object' || Array.isArray(edits)) throw jsonError(400, msg('api.format'));
         send(200, await mixResponse(profile, edits, params.get('preview') !== '1'));
     } catch (error) {
         send(error.status || 400, { error: error.message });
@@ -139,7 +131,7 @@ async function takesMiddleware(root, req, res) {
         const url = new URL(req.url, 'http://localhost');
         const page = url.searchParams.get('page');
         if (req.method === 'GET') {
-            if (page == null) throw jsonError(400, '需要 page');
+            if (page == null) throw jsonError(400, msg('api.page'));
             const index = readTakes(root, page);
             let ffmpeg = 'ffmpeg';
             try { ffmpeg = deps(root).ffmpeg; } catch {}
@@ -155,25 +147,25 @@ async function takesMiddleware(root, req, res) {
             return send(200, { schema: 1, page, takes });
         }
         if (req.method !== 'POST') throw jsonError(405, 'GET or POST');
-        if (!isSameOrigin(req)) throw jsonError(403, '仅支持当前审片页');
+        if (!isSameOrigin(req)) throw jsonError(403, msg('api.origin'));
         if (url.pathname === '/update') {
-            if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw jsonError(415, '需要 JSON');
+            if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw jsonError(415, msg('api.json'));
             let body = '';
-            for await (const chunk of req) { body += chunk; if (body.length > 8192) throw jsonError(413, '内容过大'); }
+            for await (const chunk of req) { body += chunk; if (body.length > 8192) throw jsonError(413, msg('api.large')); }
             const p = JSON.parse(body);
-            if (typeof p.page !== 'string' || typeof p.id !== 'string') throw jsonError(400, '需要 page 和 id');
+            if (typeof p.page !== 'string' || typeof p.id !== 'string') throw jsonError(400, msg('api.id'));
             return send(200, await withReviewLock(root, () => updateTake(root, p.page, p.id, p)));
         }
         if (url.pathname !== '/' && url.pathname !== '') throw jsonError(404, 'unknown');
-        if (page == null) throw jsonError(400, '需要 page');
-        if (!/^audio\/(wav|x-wav|wave)(?:;|$)/i.test(req.headers['content-type'] || '')) throw jsonError(415, '需要 audio/wav');
+        if (page == null) throw jsonError(400, msg('api.page'));
+        if (!/^audio\/(wav|x-wav|wave)(?:;|$)/i.test(req.headers['content-type'] || '')) throw jsonError(415, msg('api.wav'));
         let meta;
-        try { meta = JSON.parse(decodeURIComponent(String(req.headers['x-vk-take'] || ''))); } catch { throw jsonError(400, '录音信息格式无效'); }
+        try { meta = JSON.parse(decodeURIComponent(String(req.headers['x-vk-take'] || ''))); } catch { throw jsonError(400, msg('api.meta')); }
         const chunks = [];
         let size = 0;
         for await (const chunk of req) {
             size += chunk.length;
-            if (size > MAX_TAKE_BYTES) throw jsonError(413, '录音过长，请分段录制');
+            if (size > MAX_TAKE_BYTES) throw jsonError(413, msg('api.long'));
             chunks.push(chunk);
         }
         const round = rounds(root, page).at(-1)?.id ?? 0;
@@ -250,7 +242,7 @@ export default function videoKit() {
                     res.writeHead(409, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
                     return res.end('Wrong CoSight project. Open the current link from vk review.');
                 }
-                next();
+                withLanguage(req.headers['x-vk-language'], next);
             });
             // Other versions of the film, on this origin, for the review page's compare view.
             server.middlewares.use(treeHost(server).middleware);
@@ -259,13 +251,17 @@ export default function videoKit() {
                 const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)); };
                 try {
                     if (req.method !== 'GET' && req.method !== 'POST') return send(405, { error: 'GET or POST' });
-                    if (req.method === 'POST' && !isSameOrigin(req)) return send(403, { error: '仅支持当前审片页' });
+                    if (req.method === 'POST' && !isSameOrigin(req)) return send(403, { error: msg('api.origin') });
                     const params = new URL(req.url, 'http://localhost').searchParams;
                     const page = params.get('page') ?? '', round = Number(params.get('round'));
-                    if (!Number.isInteger(round) || round < 0) throw jsonError(400, '需要 round');
+                    if (!Number.isInteger(round) || round < 0) throw jsonError(400, msg('api.round'));
                     const cfg = loadConfig({ project: server.config.root, query: page, ...(params.has('speed') && { speed: params.get('speed') }) });
                     if (req.method === 'POST') startDiff(cfg, page, round, { kit: path.dirname(fileURLToPath(import.meta.url)) });
-                    send(200, diffStatus(cfg, page, round, round > 1 ? notesWithStatus(server.config.root, page, round - 1) : []));
+                    const state = diffStatus(cfg, page, round, round > 1 ? notesWithStatus(server.config.root, page, round - 1) : []);
+                    for (const hunk of state.diff?.hunks || []) {
+                        for (const detail of hunk.details || []) detail.what = describeChange(detail);
+                    }
+                    send(200, state);
                 } catch (error) {
                     send(error.status || 400, { error: error.message });
                 }
@@ -282,7 +278,7 @@ export default function videoKit() {
                     if (given) {
                         const pathname = decodeURIComponent(new URL(given, 'http://localhost').pathname);
                         audio = pathname.startsWith('/@fs/') ? pathname.slice(4) : path.join(root, pathname);
-                        if (!fs.existsSync(audio)) throw jsonError(404, '找不到这条音频');
+                        if (!fs.existsSync(audio)) throw jsonError(404, msg('api.audio'));
                     }
                     send(200, await stemsResponse(cfg, audio));
                 } catch (error) {
@@ -398,8 +394,8 @@ export default function videoKit() {
                             ...(cp && { checkpoint: { id: cp.id, url: TREE_PREFIX + cp.id + '/', audioUrl: cp.ref.audio?.file ? '/.video-kit/checkpoints/' + cp.ref.audio.file.split('/').map(encodeURIComponent).join('/') : null } }) });
                     }
                     if (req.method !== 'POST') return send(405, { error: 'GET or POST' });
-                    if (!isSameOrigin(req)) return send(403, { error: '仅支持当前审片页' });
-                    if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) return send(415, { error: '需要 JSON' });
+                    if (!isSameOrigin(req)) return send(403, { error: msg('api.origin') });
+                    if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) return send(415, { error: msg('api.json') });
                     let body = '';
                     let tooLarge = false;
                     req.on('data', (d) => {
@@ -407,7 +403,7 @@ export default function videoKit() {
                         body += d;
                         if (body.length > 2e6) {
                             tooLarge = true;
-                            send(413, { error: '提交内容过大' });
+                            send(413, { error: msg('api.payload') });
                             req.resume();
                         }
                     });
@@ -419,7 +415,7 @@ export default function videoKit() {
                                 if (payload.action !== 'new') return applyNotes(root, payload);
                                 const { page, round } = payload;
                                 if (typeof page !== 'string') throw new Error('expected page');
-                                if (round !== (rounds(root, page).at(-1)?.id ?? 0)) throw jsonError(409, '此轮已结束');
+                                if (round !== (rounds(root, page).at(-1)?.id ?? 0)) throw jsonError(409, msg('api.ended'));
                                 const next = startRound(root, page, null, true);
                                 // freeze what the new round reviews, as `vk review` does, so the round after can be compared with it
                                 try {
@@ -429,7 +425,7 @@ export default function videoKit() {
                                         audio = pathname.startsWith('/@fs/') ? pathname.slice(4) : path.join(root, pathname);
                                     }
                                     createCheckpoint(root, { page, round: next, audio });
-                                } catch (e) { console.warn('[video-kit] 这一轮没有留下检查点：' + e.message); }
+                                } catch (e) { console.warn(msg('api.freeze') + e.message); }
                                 return { current: next };
                             });
                             send(200, reply);

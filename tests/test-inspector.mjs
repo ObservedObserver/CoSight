@@ -6,6 +6,7 @@ import http from 'node:http';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { UI_FILES } from '../scripts/lib/i18n.mjs';
 import { buildReviewData } from '../scripts/lib/review-data.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const kit = path.resolve(here, '..');
@@ -32,7 +33,7 @@ const lines = [
 json('voice.json', { speed: 2, lines }); json('meta.json', { lines: lines.map(l => ({ ...l, who: l.id === 'line-c' ? 'T' : 'N' })) });
 const cfg = { dir, query: { comp: 'test' }, speed: 2, review: { profiles: [{ audio: 'mix.wav', voice: 'voice.json', meta: 'meta.json', music: 'mix.wav', query: { comp: 'test' } }] } };
 let browser;
-const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wav': 'audio/wav' };
+const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wav': 'audio/wav' };
 const server = http.createServer((q, s) => {
     const pathname = new URL(q.url, 'http://localhost').pathname;
     const file = path.join(dir, pathname === '/' ? 'index.html' : pathname);
@@ -53,7 +54,7 @@ try {
     ok('speed mismatch hides misleading segments', mismatch.tracks.length === 0 && mismatch.warnings.some(s => s.includes('速度不一致')));
     const missing = await buildReviewData(cfg, path.join(dir, 'other.wav'));
     ok('unknown mixes do not borrow another mix’s segments', JSON.parse(fs.readFileSync(path.join(dir, missing))).tracks.length === 0);
-    for (const name of ['vk-review.html', 'vk-review-inspector.js', 'vk-review-inspector.css']) fs.copyFileSync(path.join(kit, 'templates', name), path.join(dir, name));
+    for (const name of UI_FILES) fs.copyFileSync(path.join(kit, 'templates', name), path.join(dir, name));
     fs.writeFileSync(path.join(dir, 'index.html'), `<!doctype html><body><div id="frame-time"></div><script>
     const fps=Number(new URLSearchParams(location.search).get('fps')||30);
     window.__director={ready:true,fps,totalFrames:20*fps,width:640,height:360,cuts:[8,12],lead:0,setFrame:async f=>{document.getElementById('frame-time').textContent=String(f);}};
@@ -62,7 +63,7 @@ try {
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     const origin = `http://127.0.0.1:${server.address().port}`;
     browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1400, height: 900 } });
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     const url = `${origin}/vk-review.html?page=comp%3Dtest&fps=30&outfps=60&audio=/mix.wav&details=${file}`;
     await page.goto(url);

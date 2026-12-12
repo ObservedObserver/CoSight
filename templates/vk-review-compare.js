@@ -1,3 +1,4 @@
+import { msg } from './vk-review-i18n.mjs';
 /**
  * The compare view of the review page: this round beside the round before it.
  *
@@ -60,8 +61,8 @@ const css = `
 .prev-row .cmp-silent { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); font-weight: 500; font-size: 11px; border-radius: 4px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; }
 `;
 
-const KIND = { picture: '画面', shots: '镜头增删', timing: '时间', voice: '配音', subtitle: '字幕', text: '画面文字', chapter: '章节', audio: '声音' };
-const MODES = [['flip', '切换'], ['side', '并排'], ['wipe', '划变'], ['diff', '差异']];
+const KIND = { picture: msg('diff.picture'), shots: msg('diff.shots'), timing: msg('diff.timing'), voice: msg('track.voice'), subtitle: msg('track.subs'), text: msg('diff.text'), chapter: msg('track.chapter'), audio: msg('diff.audio') };
+const MODES = [['flip', msg('compare.flip')], ['side', msg('compare.side')], ['wipe', msg('compare.wipe')], ['diff', msg('compare.diff')]];
 const EPS = 1e-3;
 
 /** This round's film time → the previous round's (the alignment table of the diff; mirrors toAOrNear in lib/diff.mjs). */
@@ -93,7 +94,7 @@ export function mountCompare(api) {
     let geometry = null, pollTimer = 0, audioIsOld = false;
     const hunks = () => diff?.hunks || [];
     const prevName = () => 'R' + (state?.pair?.round ?? api.round() - 1);
-    const thisName = () => (api.round() === api.currentRound() ? '现在' : 'R' + api.round());
+    const thisName = () => (api.round() === api.currentRound() ? msg('compare.now') : 'R' + api.round());
 
     /* ---------------------------------------------------------------- data */
     const url = () => '/__vk/diff?' + new URLSearchParams({ page: api.page, round: String(api.round()), ...(Math.abs(api.speed - 1) > 1e-6 && { speed: String(Math.round(api.speed * 1e4) / 1e4) }) });
@@ -118,30 +119,30 @@ export function mountCompare(api) {
         info.hidden = true;
         if (!state || state.status === 'unavailable') {
             toggle.hidden = true;
-            if (state?.reason && api.round() > 1) { info.hidden = false; info.textContent = '和上一轮对比：' + state.reason; }
+            if (state?.reason && api.round() > 1) { info.hidden = false; info.textContent = msg('compare.reason') + state.reason; }
             return;
         }
         toggle.hidden = false;
         toggle.replaceChildren();
         if (state.status === 'building' || state.status === 'none') {
             toggle.disabled = true;
-            toggle.append('正在和 ' + prevName() + ' 比对' + (state.progress ? ' ' + Math.round(state.progress * 100) + '%' : '…'));
+            toggle.append(msg('compare.inProgress', prevName()) + (state.progress ? ' ' + Math.round(state.progress * 100) + '%' : '…'));
             return;
         }
         if (diff.identical || !hunks().length) {
             toggle.disabled = true;
-            toggle.append(diff.identical ? '和 ' + prevName() + ' 完全相同' : '和 ' + prevName() + ' 相比没有改动');
+            toggle.append(diff.identical ? msg('compare.same', prevName()) : msg('compare.noChanges', prevName()));
             return;
         }
         toggle.disabled = false;
         toggle.setAttribute('aria-pressed', String(on));
-        toggle.append(on ? '退出对比' : '和上一轮 ' + prevName() + ' 对比', el('span', 'n', String(hunks().length)));
+        toggle.append(on ? msg('compare.exit') : msg('compare.open', prevName()), el('span', 'n', String(hunks().length)));
     }
 
     /* ---------------------------------------------------------------- the other version */
     function ensureOld() {
         if (old) return;
-        const mine = old = el('iframe'); old.id = 'frame-old'; old.title = '上一轮的画面';
+        const mine = old = el('iframe'); old.id = 'frame-old'; old.title = msg('compare.frame');
         old.src = diff.a.url + '?' + api.filmQuery();
         box.insertBefore(old, api.frame);   // under the current picture: 划变 and 差异 lay the current one over it
         mine.onload = () => {
@@ -178,7 +179,7 @@ export function mountCompare(api) {
     /* ---------------------------------------------------------------- layout */
     const badges = { old: el('div', 'cmp-badge old'), new: el('div', 'cmp-badge new') };
     const divider = el('div'); divider.id = 'cmp-divider';
-    const wait = el('div', null, '正在载入上一轮的画面…'); wait.id = 'cmp-wait';
+    const wait = el('div', null, msg('compare.loading')); wait.id = 'cmp-wait';
     let regionEls = [];
     function layout() {
         if (!on || !geometry) return;
@@ -191,7 +192,7 @@ export function mountCompare(api) {
         if (mode === 'flip') box.classList.add('side-' + side);
         if (mode === 'diff' && boost) box.classList.add('boost');
         // which version is where
-        badges.old.textContent = prevName() + ' · 上一轮'; badges.new.textContent = thisName() === '现在' ? '现在' : thisName();
+        badges.old.textContent = prevName() + msg('compare.old'); badges.new.textContent = thisName();
         const showOld = mode !== 'diff' && !(mode === 'flip' && side === 'new'), showNew = mode !== 'diff' && !(mode === 'flip' && side === 'old');
         badges.old.hidden = !showOld; badges.new.hidden = !showNew;
         Object.assign(badges.old.style, { left: '8px', right: '' });
@@ -231,20 +232,20 @@ export function mountCompare(api) {
     const seg = el('div', 'seg');
     const modeButtons = MODES.map(([id, label]) => { const b = el('button', null, label); b.type = 'button'; b.dataset.mode = id; b.onclick = () => setMode(id); seg.append(b); return b; });
     const nav = el('div', 'nav'), prevB = el('button', null, '‹'), nextB = el('button', null, '›'), count = el('b');
-    prevB.title = '上一处改动（Shift+N）'; nextB.title = '下一处改动（N）';
+    prevB.title = msg('compare.prev'); nextB.title = msg('compare.next');
     prevB.onclick = () => jump(-1); nextB.onclick = () => jump(1);
     nav.append(prevB, count, nextB);
     const what = el('div', 'what');
     const flipB = el('button', 'tog'); flipB.onclick = () => flip();
-    const loopB = el('button', 'tog', '循环这一处'); loopB.title = '循环播放当前这一处改动（L）'; loopB.onclick = () => setLoop(!loop);
-    const boostB = el('button', 'tog', '加亮'); boostB.title = '把差异加亮，细小的改动更容易看见'; boostB.onclick = () => { boost = !boost; layout(); renderRow(); };
+    const loopB = el('button', 'tog', msg('compare.loop')); loopB.title = msg('compare.loopHint'); loopB.onclick = () => setLoop(!loop);
+    const boostB = el('button', 'tog', msg('compare.boost')); boostB.title = msg('compare.boostHint'); boostB.onclick = () => { boost = !boost; layout(); renderRow(); };
     row.append(seg, nav, what, flipB, boostB, loopB);
 
     const current = () => { const t = api.current(); return hunks().find((h) => t >= h.b[0] - 0.05 && t < h.b[1] + 0.05) || null; };
     function describe(h) {
         const kinds = h.kinds.map((k) => KIND[k] || k).join(' + ');
         const first = h.details?.find((d) => d.before != null || d.after != null);
-        return { kinds, text: first ? (first.before != null && first.after != null ? `「${first.before}」→「${first.after}」` : first.what + (first.after ? `「${first.after}」` : first.before ? `「${first.before}」` : '')) : h.details?.[0]?.what || '' };
+        return { kinds, text: first ? (first.before != null && first.after != null ? msg('label.quote', first.before) + ' → ' + msg('label.quote', first.after) : first.what + (first.after ? msg('label.quote', first.after) : first.before ? msg('label.quote', first.before) : '')) : h.details?.[0]?.what || '' };
     }
     let lastRowKey = '';
     function renderRow() {
@@ -258,15 +259,15 @@ export function mountCompare(api) {
         what.replaceChildren();
         if (h) {
             const d = describe(h);
-            what.append(api.tc(h.b[0]) + '–' + api.tc(h.b[1]) + ' · ' + d.kinds, ...(d.text ? [el('i', null, ' · ' + d.text)] : []), ...(current() ? [] : [el('i', null, '（不在这一处）')]));
+            what.append(api.tc(h.b[0]) + '–' + api.tc(h.b[1]) + ' · ' + d.kinds, ...(d.text ? [el('i', null, ' · ' + d.text)] : []), ...(current() ? [] : [el('i', null, msg('compare.away'))]));
             what.title = what.textContent;
-        } else what.append(el('i', null, '按 N 跳到第一处改动'));
+        } else what.append(el('i', null, msg('compare.first')));
         flipB.hidden = mode !== 'flip';
-        flipB.textContent = side === 'old' ? '正在看：' + prevName() + ' · 上一轮（X）' : '正在看：现在（X）';
+        flipB.textContent = side === 'old' ? msg('compare.viewOld', prevName()) : msg('compare.currentHint');
         flipB.setAttribute('aria-pressed', String(side === 'old'));
         boostB.hidden = mode !== 'diff'; boostB.setAttribute('aria-pressed', String(boost));
         loopB.setAttribute('aria-pressed', String(loop));
-        loopB.textContent = loop && alternate ? '循环并交替前后' : '循环这一处';
+        loopB.textContent = loop && alternate ? msg('compare.alternate') : msg('compare.loop');
         markPanel();
     }
 
@@ -317,7 +318,7 @@ export function mountCompare(api) {
     function jump(dir) {
         const list = hunks(), t = api.current();
         const next = dir > 0 ? list.find((h) => h.b[0] > t + 0.05) : [...list].reverse().find((h) => h.b[0] < t - 0.3);
-        if (!next) return api.say(dir > 0 ? '后面没有改动了' : '前面没有改动了');
+        if (!next) return api.say(dir > 0 ? msg('compare.last') : msg('compare.start'));
         api.say('');
         select(next);
     }
@@ -369,19 +370,19 @@ export function mountCompare(api) {
         const d = describe(h), node = el('div', 'cmp-item');
         node.dataset.hunk = h.id;
         node.append(el('span', 't', api.tc(h.b[0])), el('span', 'k', d.kinds));
-        if (!h.inScope && state?.pair) node.append(el('span', 'out', '意见之外'));
+        if (!h.inScope && state?.pair) node.append(el('span', 'out', msg('compare.extra')));
         for (const id of h.notes || []) {
             const n = diff.notes?.[id];
-            if (n) { const p = el('p', 'for', '意见 ' + api.tc(n.t) + ' · ' + n.text); p.dataset.note = id; node.append(p); }
+            if (n) { const p = el('p', 'for', msg('compare.note') + api.tc(n.t) + ' · ' + n.text); p.dataset.note = id; node.append(p); }
         }
         for (const x of (h.details || []).slice(0, 3)) {
             const p = el('p');
-            if (x.before != null && x.after != null) { p.append(x.what + '：', el('s', null, x.before), ' → ' + x.after); }
-            else p.textContent = x.what + (x.after ? '：' + x.after : x.before ? '：' + x.before : '') + (x.id && x.track === 'shots' ? ' ' + x.id : '');
+            if (x.before != null && x.after != null) { p.append(x.what + msg('label.separator'), el('s', null, x.before), ' → ' + x.after); }
+            else p.textContent = x.what + (x.after ? msg('label.separator') + x.after : x.before ? msg('label.separator') + x.before : '') + (x.id && x.track === 'shots' ? ' ' + x.id : '');
             node.append(p);
         }
-        if (h.details?.length > 3) node.append(el('p', null, '… 另有 ' + (h.details.length - 3) + ' 项'));
-        if (h.approx) node.append(el('p', null, '这个镜头的时长变了，画面差异只是近似的'));
+        if (h.details?.length > 3) node.append(el('p', null, msg('compare.moreItems', (h.details.length - 3))));
+        if (h.approx) node.append(el('p', null, msg('compare.approx')));
         node.onclick = () => { setOn(true); api.pause(); select(h); };
         return node;
     }
@@ -389,15 +390,15 @@ export function mountCompare(api) {
         panel.hidden = !diff || !hunks().length;
         if (panel.hidden) return;
         const list = hunks(), outside = list.filter((h) => !h.inScope), inside = list.filter((h) => h.inScope);
-        $('cmp-title').textContent = prevName() + ' → ' + thisName() + ' 的改动';
-        $('cmp-count').textContent = list.length + ' 处' + (outside.length && inside.length ? ' · ' + outside.length + ' 处在意见之外' : '');
+        $('cmp-title').textContent = prevName() + ' → ' + thisName() + msg('compare.changes');
+        $('cmp-count').textContent = msg('compare.count', list.length) + (outside.length && inside.length ? ' · ' + outside.length + msg('compare.outside') : '');
         const nodes = [];
-        if (inside.length) { if (outside.length) nodes.push(el('div', 'cmp-group', '对应意见的改动')); nodes.push(...inside.map(item)); }
-        if (outside.length) { if (inside.length) nodes.push(el('div', 'cmp-group', '意见之外的改动')); nodes.push(...outside.map(item)); }
-        const f = diff.files || {}, files = [...(f.changed || []).map((x) => '改 ' + x), ...(f.added || []).map((x) => '增 ' + x), ...(f.removed || []).map((x) => '删 ' + x)];
-        if (files.length) nodes.push(el('div', 'cmp-files', files.slice(0, 8).join('\n') + (files.length > 8 ? '\n… 共 ' + files.length + ' 个文件' : '')));
+        if (inside.length) { if (outside.length) nodes.push(el('div', 'cmp-group', msg('compare.inside'))); nodes.push(...inside.map(item)); }
+        if (outside.length) { if (inside.length) nodes.push(el('div', 'cmp-group', msg('compare.unrelated'))); nodes.push(...outside.map(item)); }
+        const f = diff.files || {}, files = [...(f.changed || []).map((x) => msg('file.changed') + x), ...(f.added || []).map((x) => msg('file.added') + x), ...(f.removed || []).map((x) => msg('file.removed') + x)];
+        if (files.length) nodes.push(el('div', 'cmp-files', files.slice(0, 8).join('\n') + (files.length > 8 ? msg('compare.fileCount', files.length) : '')));
         $('cmp-list').replaceChildren(...nodes);
-        if (diff.errors?.length) $('cmp-list').prepend(el('div', 'cmp-group', '新版本扫描时有页面报错，第一条在 ' + api.tc(diff.errors[0].t)));
+        if (diff.errors?.length) $('cmp-list').prepend(el('div', 'cmp-group', msg('compare.errors') + api.tc(diff.errors[0].t)));
         markPanel();
     }
     function markPanel() {
@@ -413,13 +414,13 @@ export function mountCompare(api) {
             if (!check || check.status === 'declined') continue;   // nothing was promised there
             const anchor = rowEl.querySelector('b');
             if (check.changed) {
-                const b = el('button', 'cmp-watch', '看前后'); b.type = 'button';
-                b.title = '循环播放这一处，在 ' + prevName() + ' 和现在之间交替';
+                const b = el('button', 'cmp-watch', msg('compare.watch')); b.type = 'button';
+                b.title = msg('compare.loopBoth', prevName());
                 b.onclick = () => watch(hunks().find((h) => h.id === check.hunks[0]));
                 anchor.after(b);
             } else if (check.status === 'done') {
-                const m = el('span', 'cmp-silent', '没看到变化');
-                m.title = '答复是「已改」，但这一段的画面、文字和时间都和 ' + prevName() + ' 一样';
+                const m = el('span', 'cmp-silent', msg('compare.silent'));
+                m.title = msg('compare.unmodified', prevName());
                 anchor.after(m);
             }
         }
@@ -442,7 +443,7 @@ export function mountCompare(api) {
     function publishLane() {
         const mine = hunks().length ? [{ id: 'diff', label: prevName() + ' → ' + thisName(), kind: 'diff', clips: hunks().map((h) => {
             const d = describe(h);
-            return { id: h.id, label: d.kinds, text: d.text, start: h.b[0], end: Math.max(h.b[1], h.b[0] + 0.2), kind: 'diff', hunk: h.id, context: (h.inScope ? '对应上一轮的意见' : '意见之外的改动') + (h.targets?.shots?.length ? ' · 镜头 ' + h.targets.shots.slice(0, 3).join(', ') : '') };
+            return { id: h.id, label: d.kinds, text: d.text, start: h.b[0], end: Math.max(h.b[1], h.b[0] + 0.2), kind: 'diff', hunk: h.id, context: (h.inScope ? msg('compare.linked') : msg('compare.unrelated')) + (h.targets?.shots?.length ? msg('compare.shots') + h.targets.shots.slice(0, 3).join(', ') : '') };
         }) }] : [];
         api.extraTimeline.tracks = [...api.extraTimeline.tracks.filter((t) => t.kind !== 'diff'), ...mine];
         api.extraTimeline.version++;
@@ -451,8 +452,8 @@ export function mountCompare(api) {
         if (clip.kind !== 'diff') return laneBefore?.(clip) || [];
         const h = hunks().find((x) => x.id === clip.hunk);
         if (!h) return [];
-        const see = el('button', null, '看前后'); see.onclick = () => watch(h);
-        const side2 = el('button', null, '并排看'); side2.onclick = () => { setOn(true); setMode('side'); api.pause(); select(h); };
+        const see = el('button', null, msg('compare.watch')); see.onclick = () => watch(h);
+        const side2 = el('button', null, msg('compare.both')); side2.onclick = () => { setOn(true); setMode('side'); api.pause(); select(h); };
         return [see, side2];
     };
 

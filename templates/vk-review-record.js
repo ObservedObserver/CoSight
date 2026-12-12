@@ -1,3 +1,4 @@
+import { msg, htmlText } from './vk-review-i18n.mjs';
 /**
  * Voice recording on the review page: the user reads the narration over the playing film.
  *
@@ -75,7 +76,7 @@ const CSS = `
 #takes-box[open] summary::after { content: '▾'; }
 #takes-count { font: 12px var(--mono); color: var(--dim2); }
 #takes { overflow: auto; padding: 0 8px 10px; min-height: 0; }
-#takes:empty::before { content: '还没有录音。把播放头放到要录的句子前，按 R。'; display: block; color: var(--dim); padding: 4px 6px 8px; font-size: 12px; line-height: 1.6; }
+#takes:empty::before { content: attr(data-empty); display: block; color: var(--dim); padding: 4px 6px 8px; font-size: 12px; line-height: 1.6; }
 .take { padding: 8px 8px 9px; border-radius: 8px; }
 .take.cur { background: var(--soft); }
 .take header { display: flex; align-items: center; gap: 8px; }
@@ -129,38 +130,39 @@ export function mountRecorder(api) {
 
     // ---------- control row: record, film audio, my takes ----------
     const rateWrap = $('rate-pill').closest('.pop-wrap');
-    const recBtn = node('button', null, 'tbtn'); recBtn.id = 'rec-btn'; recBtn.innerHTML = '<i></i><span>录音</span>'; recBtn.title = '录自己的口播（R）';
-    const muteBtn = node('button', '原音', 'pill'); muteBtn.id = 'film-mute';
-    const mineBtn = node('button', '我的录音', 'pill'); mineBtn.id = 'mine-toggle'; mineBtn.hidden = true; mineBtn.title = '播放时在原位放出你保存的录音';
+    const recBtn = node('button', null, 'tbtn'); recBtn.id = 'rec-btn'; recBtn.innerHTML = `<i></i><span>${htmlText('record.tab')}</span>`; recBtn.title = msg('record.hint');
+    const muteBtn = node('button', msg('record.original'), 'pill'); muteBtn.id = 'film-mute';
+    const mineBtn = node('button', msg('record.mine'), 'pill'); mineBtn.id = 'mine-toggle'; mineBtn.hidden = true; mineBtn.title = msg('record.listen');
     $('row').insertBefore(recBtn, rateWrap); $('row').insertBefore(muteBtn, rateWrap); $('row').insertBefore(mineBtn, rateWrap);
 
     function setFilmMuted(on, remember = true) {
         api.audio.muted = on;
-        muteBtn.textContent = on ? '原音 已静音' : '原音';
+        muteBtn.textContent = on ? msg('record.muted') : msg('record.original');
         muteBtn.classList.toggle('off', on);
-        muteBtn.title = on ? '视频自带的音轨已静音，点击恢复' : '静音视频自带的音轨，只听自己的录音';
+        muteBtn.title = on ? msg('record.unmute') : msg('record.mute');
         if (remember) store.set('film-muted', on ? '1' : '0');
     }
     setFilmMuted(store.get('film-muted', '0') === '1', false);
     muteBtn.onclick = () => setFilmMuted(!api.audio.muted);
     let listen = store.get('listen-mine', '1') === '1';
-    function setListen(on) { listen = on; mineBtn.classList.toggle('on', on); mineBtn.textContent = on ? '我的录音 开' : '我的录音'; store.set('listen-mine', on ? '1' : '0'); if (!on) mine.pause(); }
+    function setListen(on) { listen = on; mineBtn.classList.toggle('on', on); mineBtn.textContent = on ? msg('record.listening') : msg('record.mine'); store.set('listen-mine', on ? '1' : '0'); if (!on) mine.pause(); }
 
     // ---------- 录音 tab ----------
     const pane = node('section'); pane.id = 'record-pane';
     pane.innerHTML = `
       <div class="rec-top">
-        <button id="rec-start"><i></i><span>开始录制</span><kbd>R</kbd></button>
+        <button id="rec-start"><i></i><span>${htmlText('record.start')}</span><kbd>R</kbd></button>
         <div id="rec-state" role="status"></div>
         <div id="rec-last" hidden></div>
-        <div class="rec-mic"><select id="rec-device" aria-label="麦克风"><option value="">默认麦克风</option></select><canvas id="rec-meter" width="148" height="16" aria-hidden="true"></canvas></div>
-        <label class="rec-check"><input type="checkbox" id="rec-mute-film"> 录制时静音原音轨（只听自己）</label>
+        <div class="rec-mic"><select id="rec-device" aria-label="${htmlText('record.mic')}"><option value="">${htmlText('record.default')}</option></select><canvas id="rec-meter" width="148" height="16" aria-hidden="true"></canvas></div>
+        <label class="rec-check"><input type="checkbox" id="rec-mute-film"> ${htmlText('record.muteFilm')}</label>
       </div>
-      <div class="prompter-head">口播稿<span id="prompter-source"></span></div>
-      <div id="prompter" aria-label="口播稿"></div>
-      <details id="takes-box" open><summary>我的录音<span id="takes-count"></span></summary><div id="takes"></div>
-        <div class="takes-foot">录音存进项目，由 agent 决定要不要融进成片。删除的录音进回收区，可以恢复。</div></details>`;
-    api.inspector.addTab('record', '录音', pane, 'inspect');
+      <div class="prompter-head">${htmlText('record.script')}<span id="prompter-source"></span></div>
+      <div id="prompter" aria-label="${htmlText('record.script')}"></div>
+      <details id="takes-box" open><summary>${htmlText('record.mine')}<span id="takes-count"></span></summary><div id="takes"></div>
+        <div class="takes-foot">${htmlText('record.storage')}</div></details>`;
+    pane.querySelector('#takes').dataset.empty = msg('record.empty');
+    api.inspector.addTab('record', msg('record.tab'), pane, 'inspect');
     $('rec-mute-film').checked = store.get('rec-mute-film', '1') === '1';
     $('rec-mute-film').onchange = e => store.set('rec-mute-film', e.target.checked ? '1' : '0');
     const overlay = node('div'); overlay.id = 'rec-overlay';
@@ -176,8 +178,8 @@ export function mountRecorder(api) {
             const u = new URL(/^(?:https?:|\/)/.test(api.dataUrl) ? api.dataUrl : '/' + api.dataUrl, location.href);
             const data = await (await fetch(u, { cache: 'no-store' })).json();
             lines = (data.prompter?.lines || []).filter(l => l.text).sort((a, b) => a.start - b.start);
-            $('prompter-source').textContent = data.prompter?.source || '';
-            $('prompter-source').title = data.prompter?.source || '';
+            $('prompter-source').textContent = data.prompter?.sourceKey ? msg(data.prompter.sourceKey) : data.prompter?.source || '';
+            $('prompter-source').title = data.prompter?.sourceKey ? msg(data.prompter.sourceKey) : data.prompter?.source || '';
         } catch {}
         renderPrompter();
     }
@@ -185,13 +187,13 @@ export function mountRecorder(api) {
         const box = $('prompter');
         box.replaceChildren();
         if (!lines.length) {
-            const empty = node('div', '这条剪辑没有找到口播稿。运行 vk review 时加 --script <字幕.srt>，或在 video-kit.json 写 "prompter"。');
+            const empty = node('div', msg('record.noScript'));
             empty.id = 'prompter-empty'; box.append(empty);
         }
         lineEls = lines.map(l => {
             const b = node('button', null, 'pl');
             b.append(node('em', api.tc(l.start)), document.createTextNode(l.text));
-            b.title = '跳到这一句';
+            b.title = msg('record.jumpLine');
             b.onclick = () => { if (state === 'idle') { api.pause(); api.seek(Math.max(0, l.start - 0.05)); } };
             box.append(b);
             return b;
@@ -205,7 +207,7 @@ export function mountRecorder(api) {
         if (next >= 0 && lines[next].start <= t + 0.04) now = next;
         const focus = now >= 0 ? now : next;
         const wait = now < 0 && next >= 0 ? lines[next].start - t : 0;
-        const label = now < 0 && next >= 0 && wait < 6 ? wait.toFixed(1) + ' 秒后' : '';
+        const label = now < 0 && next >= 0 && wait < 6 ? wait.toFixed(1) + msg('record.until') : '';
         const key = focus + ':' + label;
         if (!force && key === shownIndex + ':' + shownState) return;
         lineEls.forEach((el, i) => {
@@ -231,7 +233,7 @@ export function mountRecorder(api) {
             serverOk = true;
         } catch (e) {
             serverOk = false;
-            say('录音服务不可用：项目的 vite.config 需要接入 CoSight 插件并重启预览服务（' + e.message + '）', true);
+            say(msg('record.offline', e.message), true);
         }
         renderTakes();
     }
@@ -246,19 +248,19 @@ export function mountRecorder(api) {
             const el = node('article', null, 'take' + (take.status === 'keep' ? ' keep' : ''));
             el.dataset.id = take.id;
             const head = node('header');
-            const t = node('button', api.tc(take.start), 't'); t.title = '跳到录音起点'; t.onclick = () => { api.pause(); api.seek(take.start); };
-            head.append(t, node('span', take.duration.toFixed(1) + ' 秒', 'len'));
+            const t = node('button', api.tc(take.start), 't'); t.title = msg('record.jump'); t.onclick = () => { api.pause(); api.seek(take.start); };
+            head.append(t, node('span', take.duration.toFixed(1) + msg('time.unit'), 'len'));
             const d = take.decision;
-            const chip = d ? node('span', 'agent：' + ({ merged: '已融合', rejected: '不用', pending: '待定' }[d.status] || d.status), 'chip agent')
-                : node('span', take.status === 'keep' ? '★ 留用' : '新录', 'chip' + (take.status === 'keep' ? ' keep' : ''));
+            const chip = d ? node('span', msg('label.agent') + ({ merged: msg('record.merged'), rejected: msg('record.rejected'), pending: msg('record.pending') }[d.status] || d.status), 'chip agent')
+                : node('span', take.status === 'keep' ? msg('record.keep') : msg('record.new'), 'chip' + (take.status === 'keep' ? ' keep' : ''));
             if (d?.note) chip.title = d.note;
             head.append(chip);
-            const text = take.lines?.length ? take.lines.map(l => l.text).join(' ') : '（这一段没有对应的口播稿）';
+            const text = take.lines?.length ? take.lines.map(l => l.text).join(' ') : msg('record.noLines');
             const m = node('p', text, 'm'); m.title = text;
             const acts = node('div', null, 'acts');
-            const play = node('button', '▶ 试听'); play.onclick = () => { setListen(true); api.pause(); api.seek(take.start); api.play(); };
-            const keep = node('button', take.status === 'keep' ? '取消留用' : '★ 留用'); keep.onclick = () => update(take, { status: take.status === 'keep' ? 'new' : 'keep' });
-            const del = node('button', '删除', 'x'); del.title = '删除这条录音（可以恢复）'; del.onclick = () => update(take, { status: 'discarded' });
+            const play = node('button', msg('record.preview')); play.onclick = () => { setListen(true); api.pause(); api.seek(take.start); api.play(); };
+            const keep = node('button', take.status === 'keep' ? msg('record.unkeep') : msg('record.keep')); keep.onclick = () => update(take, { status: take.status === 'keep' ? 'new' : 'keep' });
+            const del = node('button', msg('delete'), 'x'); del.title = msg('record.deleteHint'); del.onclick = () => update(take, { status: 'discarded' });
             acts.append(play, keep, del);
             el.append(head, m, acts);
             list.append(el);
@@ -266,8 +268,8 @@ export function mountRecorder(api) {
         for (const [id, take] of gone) {
             if (take.status !== 'discarded' && takes.find(t => t.id === id)?.status !== 'discarded') { gone.delete(id); continue; }
             const el = node('div', null, 'take gone');
-            el.append(node('span', '已删除 ' + api.tc(take.start) + ' 的录音'));
-            const back = node('button', '恢复'); back.onclick = () => { gone.delete(id); update(take, { status: 'new' }); };
+            el.append(node('span', msg('record.deletedAt', api.tc(take.start))));
+            const back = node('button', msg('restore')); back.onclick = () => { gone.delete(id); update(take, { status: 'new' }); };
             el.append(back); list.append(el);
         }
         // Lanes for the timeline drawer: overlapping takes stack into extra lanes, newest on top.
@@ -278,9 +280,9 @@ export function mountRecorder(api) {
             lane.push(take);
         }
         api.extraTimeline.tracks = lanes.map((lane, i) => ({
-            id: 'takes-' + i, label: '我的录音' + (i ? ' ' + (i + 1) : ''), kind: 'take',
-            clips: lane.map(take => ({ id: take.id, label: take.status === 'keep' ? '★' : '录音', text: take.lines?.map(l => l.text).join(' ') || '', start: take.start, end: take.end,
-                kind: 'take', wave: take.wave, take: take.id, source: take.file, context: (take.decision ? 'agent：' + take.decision.status + (take.decision.note ? ' · ' + take.decision.note : '') : take.status === 'keep' ? '你标记为留用' : '新录音') })),
+            id: 'takes-' + i, label: msg('record.mine') + (i ? ' ' + (i + 1) : ''), kind: 'take',
+            clips: lane.map(take => ({ id: take.id, label: take.status === 'keep' ? '★' : msg('record.tab'), text: take.lines?.map(l => l.text).join(' ') || '', start: take.start, end: take.end,
+                kind: 'take', wave: take.wave, take: take.id, source: take.file, context: (take.decision ? msg('label.agent') + take.decision.status + (take.decision.note ? ' · ' + take.decision.note : '') : take.status === 'keep' ? msg('record.kept') : msg('record.fresh')) })),
         }));
         api.extraTimeline.version++;
         curTake = undefined; markCurrentTake(api.current());
@@ -290,8 +292,8 @@ export function mountRecorder(api) {
     api.extraTimeline.actions = clip => {
         const take = clip.kind === 'take' && takes.find(t => t.id === clip.take && t.status !== 'discarded');
         if (!take) return [];
-        const play = node('button', '▶ 试听'); play.onclick = () => audition(take);
-        const del = node('button', '删除这条录音'); del.onclick = () => update(take, { status: 'discarded' });
+        const play = node('button', msg('record.preview')); play.onclick = () => audition(take);
+        const del = node('button', msg('record.delete')); del.onclick = () => update(take, { status: 'discarded' });
         return [play, del];
     };
     function audition(take) { setListen(true); api.pause(); api.seek(take.start); api.play(); }
@@ -303,17 +305,17 @@ export function mountRecorder(api) {
         bar.replaceChildren();
         if (lastGone) {
             bar.hidden = false;
-            const what = node('span', null, 'what'); what.append('已删除刚录的 ', node('b', lastGone.duration.toFixed(1) + ' 秒'), lastGone.redo ? '，播放头回到了起点，按 R 重录' : '');
-            const undo = node('button', '撤销'); undo.onclick = () => { const t = lastGone; lastGone = null; lastId = t.id; update(t, { status: 'new' }); };
+            const what = node('span', null, 'what'); what.append(msg('record.removed'), node('b', lastGone.duration.toFixed(1) + msg('time.unit')), lastGone.redo ? msg('record.rewound') : '');
+            const undo = node('button', msg('undo')); undo.onclick = () => { const t = lastGone; lastGone = null; lastId = t.id; update(t, { status: 'new' }); };
             bar.append(what, undo);
             return;
         }
         if (!take || take.status === 'discarded' || state !== 'idle') { bar.hidden = true; return; }
         bar.hidden = false;
-        const what = node('span', null, 'what'); what.append('刚录的 ', node('b', api.tc(take.start) + ' 起 · ' + take.duration.toFixed(1) + ' 秒'));
-        const play = node('button', '▶ 试听'); play.onclick = () => audition(take);
-        const redo = node('button', '↺ 删掉重录', 'x'); redo.title = '删除这条，播放头回到它的起点'; redo.onclick = () => discardLast(take, true);
-        const del = node('button', '删除', 'x'); del.onclick = () => discardLast(take, false);
+        const what = node('span', null, 'what'); what.append(msg('record.last'), node('b', api.tc(take.start) + msg('record.begins') + take.duration.toFixed(1) + msg('time.unit')));
+        const play = node('button', msg('record.preview')); play.onclick = () => audition(take);
+        const redo = node('button', msg('record.redo'), 'x'); redo.title = msg('record.redoHint'); redo.onclick = () => discardLast(take, true);
+        const del = node('button', msg('delete'), 'x'); del.onclick = () => discardLast(take, false);
         bar.append(what, play, redo, del);
     }
     async function discardLast(take, redo) {
@@ -332,7 +334,7 @@ export function mountRecorder(api) {
             if (change.status === 'discarded') gone.set(take.id, body);
             if (mineId === take.id) { mine.pause(); mineId = null; }
             await loadTakes();
-        } catch (e) { say('没改成：' + e.message, true); }
+        } catch (e) { say(msg('record.updateFailed') + e.message, true); }
     }
     let curTake = null;
     function markCurrentTake(t) {
@@ -361,21 +363,21 @@ export function mountRecorder(api) {
         try {
             const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
             const sel = $('rec-device'), keep = sel.value || store.get('mic', '');
-            sel.replaceChildren(new Option('默认麦克风', ''), ...devices.filter(d => d.deviceId && d.deviceId !== 'default').map(d => new Option(d.label || '麦克风 ' + d.deviceId.slice(0, 6), d.deviceId)));
+            sel.replaceChildren(new Option(msg('record.default'), ''), ...devices.filter(d => d.deviceId && d.deviceId !== 'default').map(d => new Option(d.label || msg('record.device') + d.deviceId.slice(0, 6), d.deviceId)));
             if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
         } catch {}
     }
-    $('rec-device').onchange = async e => { store.set('mic', e.target.value); closeMic(); if (state === 'idle') { try { await openMic(); say('已切换麦克风，对着它说几句看看电平。'); } catch (err) { say('无法打开麦克风：' + err.message, true); } } };
+    $('rec-device').onchange = async e => { store.set('mic', e.target.value); closeMic(); if (state === 'idle') { try { await openMic(); say(msg('record.switched')); } catch (err) { say(msg('record.openFailed') + err.message, true); } } };
     async function openMic() {
         if (stream?.active && ctx?.state !== 'closed') return;
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error('这个浏览器不支持录音');
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error(msg('record.unsupported'));
         const deviceId = $('rec-device').value || store.get('mic', '');
         stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(deviceId && { deviceId: { exact: deviceId } }), echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
         const track = stream.getAudioTracks()[0];
         settings = track.getSettings?.() || {};
         try { ctx = new AudioContext({ latencyHint: 'interactive', ...(settings.sampleRate && { sampleRate: settings.sampleRate }) }); }
         catch { ctx = new AudioContext({ latencyHint: 'interactive' }); }
-        if (!ctx.audioWorklet) throw new Error('这个浏览器不支持 AudioWorklet 录音');
+        if (!ctx.audioWorklet) throw new Error(msg('record.worklet'));
         const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
         await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
         const source = ctx.createMediaStreamSource(stream);
@@ -385,7 +387,7 @@ export function mountRecorder(api) {
         source.connect(worklet); worklet.connect(sink).connect(ctx.destination); source.connect(analyser);
         worklet.port.onmessage = onWorklet;
         if (ctx.state === 'suspended') await ctx.resume();
-        track.addEventListener('ended', () => { if (state === 'recording') stop('麦克风断开了'); closeMic(); });
+        track.addEventListener('ended', () => { if (state === 'recording') stop(msg('record.disconnected')); closeMic(); });
         listDevices(); drawMeter();
     }
     function closeMic() {
@@ -429,28 +431,29 @@ export function mountRecorder(api) {
     function setUi() {
         const on = state === 'recording' || state === 'countdown';
         recBtn.classList.toggle('on', on);
-        recBtn.querySelector('span').textContent = state === 'recording' ? '停止' : state === 'countdown' ? '取消' : '录音';
+        recBtn.querySelector('span').textContent = state === 'recording' ? msg('record.stop') : state === 'countdown' ? msg('cancel') : msg('record.tab');
         $('rec-start').classList.toggle('on', on);
-        $('rec-start').querySelector('span').textContent = state === 'recording' ? '停止并保存' : state === 'countdown' ? '取消' : state === 'saving' ? '正在保存…' : '开始录制';
+        $('rec-start').querySelector('span').textContent = state === 'recording' ? msg('record.stopSave') : state === 'countdown' ? msg('cancel') : state === 'saving' ? msg('saving') : msg('record.start');
+        $('language').disabled = state !== 'idle';
         $('rec-start').disabled = recBtn.disabled = state === 'saving' || state === 'arming';
         $('rec-badge').hidden = state !== 'recording';
         if (state !== 'idle') { $('rec-last').hidden = true; lastGone = null; }
         $('rec-device').disabled = state !== 'idle';
-        if (state === 'idle' && serverOk) say(lines.length ? '从 ' + api.tc(api.current()) + ' 开始 · 倒数 3 秒后画面开播，按 R 或空格停止' : '从 ' + api.tc(api.current()) + ' 开始，按 R 或空格停止');
+        if (state === 'idle' && serverOk) say(lines.length ? msg('record.ready', api.tc(api.current())) : msg('record.readyShort', api.tc(api.current())));
     }
     async function start() {
         if (state !== 'idle' || !api.director()) return;
         if (!serverOk) { await loadTakes(); if (!serverOk) return; }
         api.inspector.tab('record');
-        state = 'arming'; setUi(); say('正在打开麦克风…');
-        try { await openMic(); } catch (e) { state = 'idle'; setUi(); say('无法打开麦克风：' + (e.name === 'NotAllowedError' ? '浏览器没有得到麦克风权限' : e.message), true); return; }
+        state = 'arming'; setUi(); say(msg('record.opening'));
+        try { await openMic(); } catch (e) { state = 'idle'; setUi(); say(msg('record.openFailed') + (e.name === 'NotAllowedError' ? msg('record.permission') : e.message), true); return; }
         if (api.playing()) api.pause();
-        if (api.current() >= api.total() - 0.5) { state = 'idle'; setUi(); say('播放头在片尾，先把它放到要录的位置。', true); return; }
+        if (api.current() >= api.total() - 0.5) { state = 'idle'; setUi(); say(msg('record.atEnd'), true); return; }
         state = 'countdown'; setUi();
         const abort = new AbortController(); countdownAbort = abort;
         for (const n of [3, 2, 1]) {
             $('rec-count').hidden = false; $('rec-count').textContent = String(n);
-            say('倒数 ' + n + ' · 画面从 ' + api.tc(api.current()) + ' 开播');
+            say(msg('record.remaining', n, api.tc(api.current())));
             await sleep(1000);
             if (abort.signal.aborted) return;
         }
@@ -463,13 +466,13 @@ export function mountRecorder(api) {
         state = 'recording'; setUi();
         // Animation frames stop in a background tab; a timer keeps the clock pairs coming.
         clearInterval(sampler); sampler = setInterval(() => { if (api.playing()) sample(api.filmTime()); }, 40);
-        say('录制中 · 按 R 或空格停止并保存（跳转也会停止）');
+        say(msg('record.live'));
         api.play();
     }
     function cancelCountdown() {
         if (state !== 'countdown') return;
         countdownAbort?.abort(); countdownAbort = null;
-        $('rec-count').hidden = true; state = 'idle'; setUi(); say('已取消');
+        $('rec-count').hidden = true; state = 'idle'; setUi(); say(msg('record.cancelled'));
     }
     function sample(t) {
         if (state !== 'recording' || firstCtx == null || !ctx) return;
@@ -477,12 +480,12 @@ export function mountRecorder(api) {
         pairs.push({ perf, ctx: ctx.currentTime, film: t });
         const secs = Math.max(0, t - from);
         $('rec-time').textContent = api.tc(secs).slice(0, -1);
-        if (api.rate() !== 1) stop('录制时改了倍速，已停止');
+        if (api.rate() !== 1) stop(msg('record.speed'));
     }
     async function stop(reason) {
         if (state !== 'recording') return;
         clearInterval(sampler);
-        state = 'saving'; setUi(); say('正在保存录音…');
+        state = 'saving'; setUi(); say(msg('record.saving'));
         if (api.playing()) api.pause();
         await new Promise(resolve => { flushed = resolve; worklet?.port.postMessage('stop'); setTimeout(resolve, 1500); });
         flushed = null;
@@ -491,7 +494,7 @@ export function mountRecorder(api) {
         try {
             const sr = ctx.sampleRate;
             const moving = pairs.filter(p => p.film > from + 0.05);
-            if (firstCtx == null || moving.length < 5) throw new Error('录音太短');
+            if (firstCtx == null || moving.length < 5) throw new Error(msg('record.short'));
             // ctx clock ↔ wall clock ↔ film clock. The mic sample at context time c was captured inputLatency earlier.
             const ctxToPerf = median(pairs.map(p => p.perf - p.ctx));
             const perfToFilm = median(moving.map(p => p.film - p.perf));
@@ -506,7 +509,7 @@ export function mountRecorder(api) {
             // Nothing past the film's last frame: the tail after it has no picture to align to.
             const keep = Math.max(0, Math.round((api.total() - startAt) * sr));
             const pcm = all.subarray(skip, Math.min(all.length, skip + keep));
-            if (pcm.length < sr * 0.3) throw new Error('录音太短');
+            if (pcm.length < sr * 0.3) throw new Error(msg('record.short'));
             const meta = { start: Math.round(startAt * 1000) / 1000, from, details: api.dataUrl, filmAudio: api.audio.muted || $('rec-mute-film').checked ? 'muted' : 'audible',
                 sync: { trimmed: Math.round(trim * 1000) / 1000, spread: spread == null ? null : Math.round(spread * 1000) / 1000, inputLatency: latency || null, device: stream?.getAudioTracks()[0]?.label || '' } };
             const r = await vkFetch('/__vk/takes?' + new URLSearchParams({ page: api.page }), { method: 'POST', headers: { 'content-type': 'audio/wav', 'x-vk-take': encodeURIComponent(JSON.stringify(meta)) }, body: wav24(pcm, sr) });
@@ -514,9 +517,9 @@ export function mountRecorder(api) {
             if (!r.ok) throw new Error(body.error || 'HTTP ' + r.status);
             lastId = body.id; lastGone = null;
             state = 'idle'; await loadTakes(); setUi();
-            say((reason ? reason + ' · ' : '') + '已保存 ' + body.duration.toFixed(1) + ' 秒（' + api.tc(body.start) + ' 起）· 点「▶ 试听」或打开「我的录音」回放');
+            say((reason ? reason + ' · ' : '') + msg('record.success', body.duration.toFixed(1), api.tc(body.start)));
         } catch (e) {
-            state = 'idle'; setUi(); say('录音没有保存：' + e.message, true);
+            state = 'idle'; setUi(); say(msg('record.failed') + e.message, true);
         }
         chunks = []; pairs = [];
     }
@@ -529,7 +532,7 @@ export function mountRecorder(api) {
     addEventListener('vk-record-toggle', toggle);
     addEventListener('keydown', e => { if (state === 'countdown' && (e.key === 'Escape' || e.code === 'Space')) { e.preventDefault(); e.stopImmediatePropagation(); cancelCountdown(); } }, true);
     api.hooks.pause.push(() => { mine.pause(); if (state === 'recording') stop(); });
-    api.hooks.seek.push(() => { if (state === 'recording') stop('跳转了播放位置，录音已停止'); else if (state === 'countdown') cancelCountdown(); mine.pause(); });
+    api.hooks.seek.push(() => { if (state === 'recording') stop(msg('record.seek')); else if (state === 'countdown') cancelCountdown(); mine.pause(); });
     api.hooks.tick.push(t => { sample(t); monitor(t); updatePrompter(t); });
     addEventListener('beforeunload', e => { if (state === 'recording' || state === 'saving') { e.preventDefault(); e.returnValue = ''; } });
 

@@ -1,3 +1,4 @@
+import { msg } from './i18n.mjs';
 // One published filmstrip and one build lock per project, cut and speed.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -147,7 +148,7 @@ export function thumbsMiddleware(root) {
         };
         try {
             if (req.method !== 'GET' && req.method !== 'POST') return send(405, { error: 'GET or POST' });
-            if (req.method === 'POST' && !isSameOrigin(req)) return send(403, { error: '仅支持当前审片页' });
+            if (req.method === 'POST' && !isSameOrigin(req)) return send(403, { error: msg('api.origin') });
             const params = new URL(req.url, 'http://localhost').searchParams;
             const cfg = loadConfig({ project: root, query: params.get('page'), ...(params.has('speed') && { speed: params.get('speed') }) });
             const speed = Number(cfg.speed ?? 1);

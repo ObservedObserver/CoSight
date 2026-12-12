@@ -1,3 +1,4 @@
+import { msg } from './i18n.mjs';
 /**
  * Voice takes recorded on the review page: the user's own narration over the playing film.
  *
@@ -38,7 +39,7 @@ export const DECISIONS = ['merged', 'rejected', 'pending'];
 
 export function readTakes(root, page) {
     const saved = readJson(indexFile(root, page));
-    if (saved && !Array.isArray(saved.takes)) throw new Error('录音清单缺少 takes：' + indexFile(root, page));
+    if (saved && !Array.isArray(saved.takes)) throw new Error(msg('take.index') + indexFile(root, page));
     return saved || { schema: 1, page, takes: [] };
 }
 
@@ -58,7 +59,7 @@ export const takeFile = (root, take) => path.join(root, take.file);
 
 /** Checks the uploaded bytes are the PCM WAV the page writes and reads its format. */
 export function wavInfo(buf) {
-    if (buf.length < 44 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') throw fail(415, '需要 WAV 录音');
+    if (buf.length < 44 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') throw fail(415, msg('take.wav'));
     let at = 12, fmt = null, data = null;
     while (at + 8 <= buf.length) {
         const id = buf.toString('ascii', at, at + 4), size = buf.readUInt32LE(at + 4);
@@ -66,22 +67,22 @@ export function wavInfo(buf) {
         if (id === 'data') { data = Math.min(size, buf.length - at - 8); break; }
         at += 8 + size + (size & 1);
     }
-    if (!fmt || data == null || fmt.format !== 1 || !fmt.channels || !fmt.sampleRate || !fmt.bitDepth) throw fail(415, 'WAV 格式不对');
+    if (!fmt || data == null || fmt.format !== 1 || !fmt.channels || !fmt.sampleRate || !fmt.bitDepth) throw fail(415, msg('take.format'));
     return { ...fmt, duration: data / (fmt.channels * fmt.bitDepth / 8) / fmt.sampleRate };
 }
 
 const num = (v, what, { min = -Infinity, max = Infinity } = {}) => {
-    if (!Number.isFinite(v) || v < min || v > max) throw fail(400, what + ' 无效');
+    if (!Number.isFinite(v) || v < min || v > max) throw fail(400, what + msg('take.invalid'));
     return Math.round(v * 1000) / 1000;
 };
 const str = (v, max = 500) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 /** Saves an uploaded take. `meta` comes from the page; the WAV header is trusted over it for length and format. */
 export function saveTake(root, page, buf, meta, round = 0, script = null) {
-    if (typeof page !== 'string') throw fail(400, '需要 page');
-    if (!meta || typeof meta !== 'object') throw fail(400, '缺少录音信息');
+    if (typeof page !== 'string') throw fail(400, msg('api.page'));
+    if (!meta || typeof meta !== 'object') throw fail(400, msg('take.meta'));
     const info = wavInfo(buf);
-    if (info.duration < 0.2) throw fail(400, '录音太短');
+    if (info.duration < 0.2) throw fail(400, msg('record.short'));
     const now = new Date();
     const id = 'take-' + now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-') + '-' + crypto.randomBytes(2).toString('hex');
     const dir = takesDir(root, page);
@@ -123,9 +124,9 @@ export function saveTake(root, page, buf, meta, round = 0, script = null) {
 export function updateTake(root, page, id, { status, note } = {}) {
     const index = readTakes(root, page);
     const take = index.takes.find(t => t.id === id);
-    if (!take) throw fail(404, '找不到这条录音');
+    if (!take) throw fail(404, msg('take.notFound'));
     if (status != null) {
-        if (!USER_STATUSES.includes(status)) throw fail(400, 'status 只能是 ' + USER_STATUSES.join(' / '));
+        if (!USER_STATUSES.includes(status)) throw fail(400, msg('take.status') + USER_STATUSES.join(' / '));
         const dir = takesDir(root, page), trash = path.join(dir, 'trash');
         const name = path.basename(take.file);
         if (status === 'discarded' && take.status !== 'discarded') {
@@ -145,10 +146,10 @@ export function updateTake(root, page, id, { status, note } = {}) {
 
 /** The agent's verdict on a take; the page shows it but never writes it. */
 export function decideTake(root, page, id, { status, note = '', by = 'agent' }) {
-    if (!DECISIONS.includes(status)) throw fail(400, '--as 只能是 ' + DECISIONS.join(' / '));
+    if (!DECISIONS.includes(status)) throw fail(400, msg('take.decision') + DECISIONS.join(' / '));
     const index = readTakes(root, page);
     const take = index.takes.find(t => t.id === id || t.id.endsWith(id));
-    if (!take) throw fail(404, '找不到这条录音：' + id);
+    if (!take) throw fail(404, msg('take.missing') + id);
     take.decision = { status, note: str(note, 2000), by: str(by, 80) || 'agent', at: new Date().toISOString() };
     writeTakes(root, page, index);
     return take;

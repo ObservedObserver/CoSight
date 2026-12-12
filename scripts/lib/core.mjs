@@ -6,6 +6,7 @@
  *   GET <url>/?render=1&t=<start s>[&fps=<fps>][&<project query>]
  *   window.__director = { ready, fps, totalFrames, setFrame(f) → Promise, cuts?, width?, height?, cues?, pure? }
  */
+import { msg } from './i18n.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -49,7 +50,7 @@ export function parseArgs(argv) {
 export function parseTime(tok, what = 'time') {
     const s = String(tok).trim();
     const parts = s.split(':');
-    if (!s || parts.length > 3 || parts.some((p) => !/^\d+(\.\d+)?$/.test(p))) throw new Error(`bad ${what} "${tok}" (use seconds like 4.5 or m:ss.ss)`);
+    if (!s || parts.length > 3 || parts.some((p) => !/^\d+(\.\d+)?$/.test(p))) throw new Error(msg('core.time', what, tok));
     return parts.reduce((acc, p) => acc * 60 + Number(p), 0);
 }
 export const parseTimes = (s, what) =>
@@ -120,8 +121,8 @@ export function loadConfig(args) {
     const shared = sharedDir ? readConfigFile(path.join(sharedDir, WORKSPACE_DEFAULTS)) : {};
     const cfg = { ...layer(layer(DEFAULTS, shared), own), dir, configFile: fs.existsSync(file) ? file : null, defaultsFile: sharedDir ? path.join(sharedDir, WORKSPACE_DEFAULTS) : null, ownWatch: own.watch !== undefined };
     if (typeof cfg.watch === 'string') cfg.watch = [cfg.watch];
-    if (!Array.isArray(cfg.watch) || cfg.watch.some((w) => typeof w !== 'string')) throw new Error('video-kit.json: "watch" must be an array of paths');
-    if (!/^[\w.-]+$/.test(cfg.name) || cfg.name.startsWith('.')) throw new Error(`video-kit.json: "name" must be a plain file name (got ${cfg.name})`);
+    if (!Array.isArray(cfg.watch) || cfg.watch.some((w) => typeof w !== 'string')) throw new Error(msg('core.watch'));
+    if (!/^[\w.-]+$/.test(cfg.name) || cfg.name.startsWith('.')) throw new Error(msg('core.name', cfg.name));
     if (args.url) cfg.url = String(args.url);
     if (args.query) cfg.query = { ...cfg.query, ...Object.fromEntries(new URLSearchParams(String(args.query))) };
     if (args.size) cfg.size = String(args.size).split('x').map(Number);
@@ -138,7 +139,7 @@ export function resolveAudioInput(cfg, input) {
     if (!input) return null;
     const candidates = [path.resolve(String(input)), path.resolve(cfg.dir, String(input))];
     const file = candidates.find(candidate => fs.existsSync(candidate));
-    if (!file) throw new Error('--audio ' + input + ': no such file');
+    if (!file) throw new Error(msg('check.audio', input));
     if (file.startsWith(cfg.dir + path.sep)) return file;
     const projectFile = candidates[1];
     if (projectFile.startsWith(cfg.dir + path.sep) && fs.existsSync(projectFile) &&
@@ -169,7 +170,7 @@ export function ffmpegPath(dir) {
 /** playwright-core's chromium and the ffmpeg binary, from the kit's own install or else from the project's. */
 export function deps(dir) {
     const found = locate('playwright-core', dir);
-    if (!found) throw new Error(`playwright-core not found in the kit (${KIT_DIR}) or from ${dir}: run npm install in the kit, then vk doctor`);
+    if (!found) throw new Error(msg('core.pw', KIT_DIR, dir));
     const { chromium } = found.req('playwright-core');
     return { chromium, ffmpeg: ffmpegPath(dir) };
 }
@@ -235,7 +236,7 @@ export function sourceHash(cfg, files = []) {
     };
     for (const w of cfg.watch) {
         const p = path.resolve(base, w);
-        if (cfg.ownWatch && !fs.existsSync(p)) console.error(`warning: watch path ${w} does not exist`);
+        if (cfg.ownWatch && !fs.existsSync(p)) console.error(msg('core.missing', w));
         walk(p);
     }
     for (const w of ALWAYS) walk(path.join(base, w));
@@ -306,7 +307,7 @@ export function exec(cmd, args, opts = {}) {
 
 export async function run(cmd, args, opts = {}) {
     const r = await exec(cmd, args, opts);
-    if (r.code !== 0) throw new Error(`${path.basename(cmd)} exited ${r.code}: ${r.err.slice(-600)}`);
+    if (r.code !== 0) throw new Error(msg('core.exit', path.basename(cmd), r.code, r.err.slice(-600)));
     return r;
 }
 
@@ -350,7 +351,7 @@ export function otherRenders(cfg) {
     try {
         pattern = new RegExp(String(cfg.otherRenders));
     } catch (e) {
-        throw new Error(`"otherRenders" is not a regular expression: ${e.message}`);
+        throw new Error(msg('core.other', e.message));
     }
     const r = spawnSync('ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' });
     return (r.stdout || '')
@@ -605,7 +606,7 @@ export const PROFILES = {
 export function resolveProfile(args) {
     const name = String(args.profile || 'preview');
     const base = PROFILES[name];
-    if (!base) throw new Error(`unknown profile ${name} (final | preview | draft)`);
+    if (!base) throw new Error(msg('core.profile', name));
     const p = { name, ...base };
     if (args.codec) p.codec = String(args.codec);
     if (args.crf) p.crf = Number(args.crf);
@@ -658,7 +659,7 @@ export function encoderArgs(p, W, H, threads, { capSize = null } = {}) {
     if (p.codec === 'x264') return ['-vf', vf, '-c:v', 'libx264', '-preset', p.preset, '-crf', String(p.crf), '-profile:v', 'high', '-threads', String(threads), ...color];
     if (p.codec === 'vt') return ['-vf', vf, '-c:v', 'h264_videotoolbox', '-q:v', String(p.q), '-profile:v', 'high', ...color];
     if (p.codec === 'vt-hevc') return ['-vf', vf, '-c:v', 'hevc_videotoolbox', '-q:v', String(p.q), '-tag:v', 'hvc1', ...color];
-    throw new Error(`unknown codec ${p.codec} (x264 | vt | vt-hevc)`);
+    throw new Error(msg('core.codec', p.codec));
 }
 
 /** ffmpeg reading JPEG frames on stdin, with bounded non-blocking buffering and early-exit error propagation. */
@@ -692,7 +693,7 @@ export function startEncoder(ffmpeg, file, { fps, W, H, profile, threads, capSiz
                 waiters.clear();
                 res();
             } else {
-                const err = new Error(`ffmpeg exited ${c ?? sig} on ${path.basename(file)}`);
+                const err = new Error(msg('core.ffmpeg', c ?? sig, path.basename(file)));
                 failAll(err);
                 rej(err);
             }
@@ -703,7 +704,7 @@ export function startEncoder(ffmpeg, file, { fps, W, H, profile, threads, capSiz
 
     const write = async (buf) => {
         if (exitErr) throw exitErr;
-        if (closed) throw new Error(`ffmpeg already exited on ${path.basename(file)}`);
+        if (closed) throw new Error(msg('core.closed', path.basename(file)));
         bytes += buf.length;
         const ok = ff.stdin.write(buf);
         // A single 100–350 KB JPEG exceeds Node's default 16 KB pipe highWaterMark; only pause when buffered backlog

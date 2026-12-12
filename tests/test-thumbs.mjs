@@ -26,7 +26,7 @@ const ok = name => console.log('ok   ' + name);
 
 // Exercise the command with the shared CLI parser, independently of the dispatch table.
 function command(args = [], env = {}) {
-    const script = "import thumbs from './scripts/thumbs.mjs'; import { parseArgs } from './scripts/lib/core.mjs'; await thumbs(parseArgs(process.argv.slice(1)))";
+    const script = "import thumbs from './scripts/thumbs.mjs'; import { parseArgs } from './scripts/lib/core.mjs'; import { withLanguage } from './scripts/lib/i18n.mjs'; await withLanguage('en', () => thumbs(parseArgs(process.argv.slice(1))))";
     return exec(process.execPath, ['--input-type=module', '-e', script, '--', '--project', fx, ...args], {
         cwd: kit, env: { ...process.env, ...env }, timeout: 90_000,
     });

@@ -4,6 +4,7 @@
  * vk loudness in.wav --target -16 [--tp -1.5] --out out.wav                  one linear gain to target + brickwall
  * vk mux video.mp4 audio.wav --out final.mp4                                 copy the picture, AAC (AudioToolbox) sound
  */
+import { msg } from './lib/i18n.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { audioCodec, deps, exec, fmtMB, fmtS, launch, loadConfig, parseTimes, pool, run, shown, tc } from './lib/core.mjs';
@@ -15,7 +16,7 @@ async function probeVideo(ffmpeg, file) {
     const d = err.match(/Duration: (\d+):(\d+):([\d.]+)/);
     const v = err.match(/Video: .*?, (\d{2,5})x(\d{2,5})/);
     const fps = err.match(/([\d.]+) fps/);
-    if (!d) throw new Error(`cannot read ${file}`);
+    if (!d) throw new Error(msg('media.read', file));
     return { dur: +d[1] * 3600 + +d[2] * 60 + +d[3], w: v ? +v[1] : 1920, h: v ? +v[2] : 1080, fps: fps ? +fps[1] : null };
 }
 
@@ -23,19 +24,19 @@ export async function sheet(args) {
     const cfg = loadConfig(args);
     const { chromium, ffmpeg } = deps(cfg.dir);
     const file = path.resolve(String(args._[0] ?? ''));
-    if (!fs.existsSync(file)) throw new Error('usage: vk sheet video.mp4 [--n 12 | --every 10 | --times a,b]');
+    if (!fs.existsSync(file)) throw new Error(msg('media.sheetUsage'));
     const t0 = Date.now();
     const v = await probeVideo(ffmpeg, file);
     const posInt = (x, what) => {
         const n = Number(x);
-        if (!Number.isInteger(n) || n < 1) throw new Error(`${what} must be a whole number ≥ 1 (got ${x})`);
+        if (!Number.isInteger(n) || n < 1) throw new Error(msg('media.count', what, x));
         return n;
     };
     let times = [];
     if (args.times) times = parseTimes(args.times, '--times');
     else if (args.every) {
         const e = Number(args.every);
-        if (!(e > 0)) throw new Error(`--every must be > 0 seconds (got ${args.every})`);
+        if (!(e > 0)) throw new Error(msg('media.every', args.every));
         for (let t = 0; t < v.dur && times.length < 500; t += e) times.push(t);
     } else {
         const n = posInt(args.n ?? 12, '--n');
@@ -51,11 +52,11 @@ export async function sheet(args) {
     });
     const { dir, name } = path.parse(file);
     const outFile = path.resolve(String(args.out ?? path.join(dir, `${name}-sheet.jpg`)));
-    if (outFile === file) throw new Error('--out would overwrite the video');
+    if (outFile === file) throw new Error(msg('media.overwrite'));
     const browser = await launch(chromium);
     try {
         const files = await writeSheets(browser, frames, { file: outFile, ...lay, perSheet: per ?? lay.cols * (lay.cols === 6 ? 2 : 4), title: path.basename(file) });
-        console.log(`sheet: ${frames.length} frames of ${path.basename(file)} (${fmtS(v.dur)}) in ${fmtS((Date.now() - t0) / 1000)} → ${files.map((f) => shown(f)).join(', ')}`);
+        console.log(msg('media.sheet', frames.length, path.basename(file), fmtS(v.dur), fmtS((Date.now() - t0) / 1000), files.map((f) => shown(f)).join(', ')));
     } finally {
         await browser.close();
     }
@@ -75,7 +76,7 @@ export async function measure(args) {
     const { ffmpeg } = deps(loadConfig(args).dir);
     const file = path.resolve(String(args._[0] ?? ''));
     const m = await loudnessOf(ffmpeg, file);
-    console.log(`${path.basename(file)}: ${m.I} LUFS integrated · LRA ${m.LRA} LU · true peak ${m.TP} dBTP`);
+    console.log(msg('media.measure', path.basename(file), m.I, m.LRA, m.TP));
 }
 
 export async function loudness(args) {
@@ -90,16 +91,16 @@ export async function loudness(args) {
     // sample-peak limiter 0.7 dB under the true-peak ceiling (alimiter takes 0.0625–1); latency=1 removes its
     // lookahead delay so the sound stays on the picture
     const limit = Math.min(1, Math.max(0.0625, Math.pow(10, (tp - 0.7) / 20))).toFixed(4);
-    if (out === src) throw new Error('--out must differ from the input');
+    if (out === src) throw new Error(msg('media.distinct'));
     await run(ffmpeg, ['-y', '-loglevel', 'error', '-i', src, '-af', `volume=${gain}dB,alimiter=limit=${limit}:attack=4:release=60:level=disabled:latency=1`, '-ar', '48000', out]);
     const n = await loudnessOf(ffmpeg, out);
-    console.log(`loudness: ${m.I} → ${n.I} LUFS (gain ${gain} dB) · LRA ${n.LRA} LU · true peak ${n.TP} dBTP → ${shown(out)}`);
+    console.log(msg('media.loudness', m.I, n.I, gain, n.LRA, n.TP, shown(out)));
 }
 
 export async function mux(args) {
     const { ffmpeg } = deps(loadConfig(args).dir);
     const [video, audio] = args._.map((p) => path.resolve(String(p)));
-    if (!video || !audio) throw new Error('usage: vk mux video.mp4 audio.wav --out final.mp4');
+    if (!video || !audio) throw new Error(msg('media.mux'));
     const out = path.resolve(String(args.out ?? video.replace(/\.mp4$/, '-mux.mp4')));
     const partial = out.replace(/\.mp4$/, '.partial.mp4');
     await run(ffmpeg, ['-y', '-loglevel', 'error', '-i', video, '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', audioCodec(ffmpeg), '-b:a', String(args.bitrate ?? '256k'), '-ar', '48000', '-shortest', '-movflags', '+faststart', partial]);

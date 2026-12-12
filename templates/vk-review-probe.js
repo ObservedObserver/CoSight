@@ -22,10 +22,12 @@ const scenes = import.meta.glob(['/src/scenes/c[0-9]*.tsx', '/src/scenes/s[0-9]*
 const subtitles = import.meta.glob('/src/subs*.json');   // vk:subs
 const rel = key => key.replace(/^\//, '');
 
+// The parent chooses the review language independently of the film's LANG.
+const msg = window.__vkReviewMessage || ((key, ...args) => ({ key, args }));
 const problems = [];
 async function load(table, key) {
     if (!table[key]) return null;
-    try { return await table[key](); } catch (e) { problems.push(key.replace(/^\//, '') + ' 没有载入：' + (e?.message || e)); return null; }
+    try { return await table[key](); } catch (e) { problems.push(key.replace(/^\//, '') + msg('probe.load') + (e?.message || e)); return null; }
 }
 const num = v => typeof v === 'number' && Number.isFinite(v);
 const plain = s => String(s ?? '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
@@ -33,16 +35,16 @@ const call = v => { try { return typeof v === 'function' ? v() : v; } catch (e) 
 
 async function build() {
     const d = window.__director;
-    if (!d) return { ok: false, reason: '页面没有 __director' };
+    if (!d) return { ok: false, reason: msg('probe.director') };
     const film = await load(core, LAYOUT.film);
     const shots = Array.isArray(film?.SHOTS) ? film.SHOTS.filter(s => s && num(s.from) && num(s.to) && s.to > s.from) : [];
-    if (!shots.length) return { ok: false, reason: rel(LAYOUT.film) + ' 没有导出 SHOTS' };
+    if (!shots.length) return { ok: false, reason: rel(LAYOUT.film) + msg('probe.shots') };
     // Is this composition that film? Its cut points are the shot starts, and it is as long as the shot list.
     const duration = num(d.duration) ? d.duration : d.totalFrames / d.fps - (d.lead || 0);
     const mine = shots.slice(1).map(s => s.from), cuts = d.cuts || [];
     const sameCuts = mine.length === cuts.length && mine.every((c, i) => Math.abs(c - cuts[i]) < 0.02);
     const sameLength = Math.abs((num(film.FILM_DURATION) ? film.FILM_DURATION : shots.at(-1).to) - duration) < 0.12;
-    if (!sameCuts || !sameLength) return { ok: false, reason: '这条剪辑不是 ' + rel(LAYOUT.film) + ' 的镜头表（切点或总长不同）' };
+    if (!sameCuts || !sameLength) return { ok: false, reason: msg('probe.wrongCut', rel(LAYOUT.film)) };
 
     // Where each shot's component lives: the chapter module that exports it.
     const owners = new Map();
@@ -65,10 +67,10 @@ async function build() {
     const chapterAt = t => { let name = ''; for (const c of chapters) if (c.at <= t + 0.5) name = c.name; return name; };
 
     const tracks = [];
-    if (chapters.length) tracks.push({ id: 'chapters', label: '章节', kind: 'chapter', clips: chapters.map((c, i) => ({
+    if (chapters.length) tracks.push({ id: 'chapters', label: msg('track.chapter'), kind: 'chapter', clips: chapters.map((c, i) => ({
         id: `chapter-${i + 1}`, label: plain(c.name), start: Math.max(0, c.at), end: chapters[i + 1]?.at ?? duration, kind: 'chapter', source: rel(LAYOUT.chapters),
     })) });
-    tracks.push({ id: 'shots', label: '镜头', kind: 'shot', clips: shots.map(s => {
+    tracks.push({ id: 'shots', label: msg('track.shot'), kind: 'shot', clips: shots.map(s => {
         const file = owners.get(s.C) || rel(LAYOUT.film);
         return { id: s.id, label: s.id, start: s.from, end: s.to, kind: 'shot', chapter: chapterAt(s.from), file,
             source: file + (s.C?.name ? ' · ' + s.C.name : '') };
@@ -76,7 +78,7 @@ async function build() {
 
     const vo = await load(core, LAYOUT.voice);
     const lines = Array.isArray(vo?.LINES) ? vo.LINES.filter(l => l && l.id && num(l.start) && num(l.end) && l.end > l.start) : [];
-    if (lines.length) tracks.push({ id: 'voice', label: vo.VO_ESTIMATED ? '配音（估算）' : '配音', kind: 'voice', auto: true, clips: lines.map(l => ({
+    if (lines.length) tracks.push({ id: 'voice', label: vo.VO_ESTIMATED ? msg('track.estimated') : msg('track.voice'), kind: 'voice', auto: true, clips: lines.map(l => ({
         id: l.id, label: l.id, text: plain(l.text), start: l.start, end: l.end, kind: 'voice', source: l.file || null, take: l.take || null,
         ...(l.say && plain(l.say) !== plain(l.text) && { say: plain(l.say) }),
     })) });
@@ -90,23 +92,23 @@ async function build() {
     }
     const cueMod = subKey ? await load(subtitles, subKey) : null;
     const cues = (Array.isArray(cueMod?.default) ? cueMod.default : []).filter(c => c && num(c.a) && num(c.b) && c.b > c.a && c.t);
-    if (cues.length) tracks.push({ id: 'subs', label: '字幕', kind: 'text', clips: cues.map((c, i) => ({
+    if (cues.length) tracks.push({ id: 'subs', label: msg('track.subs'), kind: 'text', clips: cues.map((c, i) => ({
         id: `sub-${i + 1}`, label: plain(c.t), start: c.a, end: c.b, kind: 'text', source: subKey.replace(/^\//, ''),
     })) });
 
     const span = (rows, i, cap) => Math.min(duration, rows[i].to ?? Infinity, rows[i + 1]?.at ?? Infinity, rows[i].at + cap);
     beats.sort((a, b) => a.at - b.at); notes.sort((a, b) => a.at - b.at);
     const heads = beats.filter(b => b.head || b.kicker);
-    if (heads.length) tracks.push({ id: 'headlines', label: '标题', kind: 'text', clips: heads.map((b, i) => ({
+    if (heads.length) tracks.push({ id: 'headlines', label: msg('track.headlines'), kind: 'text', clips: heads.map((b, i) => ({
         id: `head-${i + 1}`, label: plain(b.head || b.kicker), text: plain([b.kicker, b.head, b.sub].filter(Boolean).join(' · ')), start: Math.max(0, b.at), end: span(heads, i, 60), kind: 'text', source: b.file,
     })).filter(c => c.end > c.start) });
     const texts = notes.filter(n => n.text);
-    if (texts.length) tracks.push({ id: 'annotations', label: '注释', kind: 'text', clips: texts.map((n, i) => ({
+    if (texts.length) tracks.push({ id: 'annotations', label: msg('track.annotations'), kind: 'text', clips: texts.map((n, i) => ({
         id: `note-${i + 1}`, label: plain(n.text), start: Math.max(0, n.at), end: span(texts, i, 20), kind: 'text', source: n.file,
     })).filter(c => c.end > c.start) });
 
     return { ok: true, details: { title: document.title || '', clock: 'source', auto: true, duration, layers: [], tracks,
-        description: '按工程约定自动读出的组装结构（镜头表、章节、配音时间表、字幕）。', problems } };
+        description: msg('probe.description'), problems } };
 }
 
 const result = await build().catch(e => ({ ok: false, reason: String(e?.message || e) }));

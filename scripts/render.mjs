@@ -27,6 +27,7 @@
  * worker that runs out takes the back half of the longest unfinished run, so every page stays busy until the end
  * (fixed lanes left the last minute of a 7-minute final to a single page).
  */
+import { msg } from './lib/i18n.mjs';
 import { captureRenderAudio } from './lib/mix-editor.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,17 +59,17 @@ function planBounds(from, to, fps, cuts, total) {
 
 /** "12-20,1:35-1:50,300" → [[12,20],[95,110],[300,300]] (film seconds); throws on anything malformed. */
 function parseRanges(s) {
-    if (typeof s !== 'string' || !s.trim()) throw new Error('--only needs ranges, e.g. --only 12-20,1:35-1:50');
+    if (typeof s !== 'string' || !s.trim()) throw new Error(msg('render.ranges'));
     return s
         .split(',')
         .map((r) => r.trim())
         .filter(Boolean)
         .map((r) => {
             const parts = r.split('-');
-            if (parts.length > 2) throw new Error(`--only: bad range "${r}"`);
+            if (parts.length > 2) throw new Error(msg('render.range', r));
             const a = parseTime(parts[0], '--only time');
             const b = parts.length === 2 ? parseTime(parts[1], '--only time') : a;
-            if (b < a) throw new Error(`--only: range "${r}" ends before it starts`);
+            if (b < a) throw new Error(msg('render.reverse', r));
             return [a, b];
         });
 }
@@ -112,7 +113,7 @@ export default async function render(args) {
     const only = args.only !== undefined ? parseRanges(args.only === true ? '' : args.only) : null;
     const fromS = args.from !== undefined ? parseTime(args.from, '--from') : null;
     const toS = args.to !== undefined ? parseTime(args.to, '--to') : null;
-    if (args.name !== undefined && !/^[\w.-]+$/.test(String(args.name))) throw new Error(`--name must be a plain file name (got ${args.name})`);
+    if (args.name !== undefined && !/^[\w.-]+$/.test(String(args.name))) throw new Error(msg('render.name', args.name));
 
     // an export renders what the sources were when it was asked for, whatever is edited while it queues or runs
     const useSnap = args['no-snapshot'] ? false : !!args.snapshot || profile.name === 'final';
@@ -120,7 +121,7 @@ export default async function render(args) {
     if (snap) Object.assign(cfg, { liveUrl: cfg.url, url: snap.url, srcDir: snap.dir, rewrite: snap.rewrite });
 
     const others = otherRenders(cfg);
-    if (others.length) console.log(`note: ${others.length} render(s) outside the kit are running, so this one will be slower:\n  ${others.join('\n  ')}`);
+    if (others.length) console.log(msg('render.busy', others.length, others.join('\n  ')));
     let release = () => {};
     let browser = null;
     let partial = null;
@@ -140,7 +141,7 @@ export default async function render(args) {
         // frame f plays at f / outFps film seconds
         const from = Math.round((fromS ?? 0) * outFps);
         const to = Math.min(info.total, toS !== null ? Math.round(toS * outFps) : info.total);
-        if (!(from >= 0 && from < to)) throw new Error(`empty range: --from ${fromS ?? 0} --to ${toS ?? 'end'} (film is ${(info.total / outFps).toFixed(2)} s)`);
+        if (!(from >= 0 && from < to)) throw new Error(msg('render.empty', fromS ?? 0, toS ?? 'end', (info.total / outFps).toFixed(2)));
         const pure = info.pure || cfg.preroll === 0;
         const preroll = pure ? 0 : Math.round(cfg.preroll * srcFps);
 
@@ -183,24 +184,24 @@ export default async function render(args) {
         } else if (only) {
             if (!sameTimeline) {
                 dirty = all;
-                note = 'timeline or settings changed since the cached render, so all segments re-render';
+                note = msg('render.changed');
             } else {
                 // a change also reaches the next segment's pre-roll on stateful pages
                 const rs = only.map(([a, b]) => [Math.floor(a * outFps), Math.ceil(b * outFps)]);
                 const hit = all.filter((i) => rs.some(([a, b]) => segs[i].from - preroll <= b && segs[i].to > a));
-                if (!hit.length) throw new Error(`--only ${args.only}: no segment of ${(from / outFps).toFixed(2)}–${(to / outFps).toFixed(2)} s is in that range`);
+                if (!hit.length) throw new Error(msg('render.missing', args.only, (from / outFps).toFixed(2), (to / outFps).toFixed(2)));
                 dirty = all.filter((i) => segs[i].srcHash === null || hit.includes(i));
             }
         } else {
             // unchanged sources, or changed ones that none of the code this segment ran can see
             dirty = all.filter((i) => segs[i].srcHash === null || (segs[i].srcHash !== srcHash && !depsValid(segs[i].deps, world)));
             for (const i of all) if (!dirty.includes(i)) segs[i].srcHash = srcHash;
-            if (sameTimeline && man.srcHash !== srcHash) note = explain(man.world, world) || (world ? '' : 'sources changed and cannot be followed function by function here, so all segments re-render');
+            if (sameTimeline && man.srcHash !== srcHash) note = explain(man.world, world) || (world ? '' : msg('render.all'));
         }
 
         const needFrames = dirty.reduce((s, i) => s + segs[i].to - segs[i].from, 0);
         const free = freeDiskBytes(o.dir);
-        if (free < 3e9) console.error(`warning: only ${fmtMB(free)} free on the output disk`);
+        if (free < 3e9) console.error(msg('render.space', fmtMB(free)));
 
         // the manifest never claims a segment that is being replaced; each finished segment is recorded at once
         for (const i of dirty) Object.assign(segs[i], { srcHash: null, cues: [], deps: null });
@@ -248,7 +249,7 @@ export default async function render(args) {
         const tick = setInterval(() => {
             const el = (Date.now() - tr) / 1000;
             const rate = done / el;
-            console.log(`render ${Math.round((100 * done) / Math.max(1, needFrames))}% · ${done}/${needFrames} frames · ${rate.toFixed(1)} fps · eta ${fmtS((needFrames - done) / Math.max(rate, 0.01))}`);
+            console.log(msg('render.progress', Math.round((100 * done) / Math.max(1, needFrames)), done, needFrames, rate.toFixed(1), fmtS((needFrames - done) / Math.max(rate, 0.01))));
         }, 15000);
 
         // With the sources followed, a page is replaced once it has rendered for RELOAD_AFTER × what loading it
@@ -308,7 +309,7 @@ export default async function render(args) {
                                 if (!verifiedDim) {
                                     const got = imageDimensions(buf);
                                     if (!got || got[0] !== capSize[0] || got[1] !== capSize[1]) {
-                                        throw new Error(`capture size mismatch: got ${got ? got.join('x') : 'unrecognized'}, expected ${capSize.join('x')} (css ${size.join('x')} @ dsf ${profile.dsf})`);
+                                        throw new Error(msg('render.size', got ? got.join('x') : 'unrecognized', capSize.join('x'), size.join('x'), profile.dsf));
                                     }
                                     verifiedDim = true;
                                 }
@@ -402,28 +403,28 @@ export default async function render(args) {
             const at = snap.at.toTimeString().slice(0, 8);
             snapNote =
                 sourceHash({ ...cfg, srcDir: null }, liveFiles) !== srcHash
-                    ? `\nsnapshot: the project changed after ${at}; this file has the sources as they were at ${at} (render again to include the edits)`
-                    : `\nsnapshot: rendered from a frozen copy taken at ${at}`;
+                    ? msg('render.modified', at, at)
+                    : msg('render.frozen', at);
         }
         const reused = segs.length - dirty.length;
         const rate = needFrames ? `${(needFrames / tRender).toFixed(1)} fps · ` : '';
-        const capTag = capSize[0] !== W || capSize[1] !== H ? ` (cap ${capSize[0]}x${capSize[1]})` : '';
+        const capTag = capSize[0] !== W || capSize[1] !== H ? msg('render.capture', capSize[0], capSize[1]) : '';
         const timing = needFrames
-            ? `\ntiming: probe ${fmtS(stats.probeMs / 1000)} · open ${fmtS(stats.openMs / 1000)} (${stats.pageOpens}p, ${stats.reloads} reload${stats.reloads === 1 ? '' : 's'}) · ` +
-              `preroll ${fmtS(stats.prerollMs / 1000)} (${stats.prerollFrames}f) · ` +
-              `lane avg: step ${(stats.stepMs / needFrames).toFixed(1)}ms + cap ${(stats.capMs / needFrames).toFixed(1)}ms (${capSize[0]}x${capSize[1]}, ${Math.round(stats.capBytes / needFrames / 1024)}KB) + ` +
-              `write ${(stats.writeMs / needFrames).toFixed(1)}ms (${stats.writeWaits} waits) + cov ${(stats.covMs / needFrames).toFixed(1)}ms · ` +
-              `enc-end ${fmtS(stats.encEndMs / 1000)} · mux ${fmtS(muxMs / 1000)}`
+            ? msg('render.timing', fmtS(stats.probeMs / 1000), fmtS(stats.openMs / 1000), stats.pageOpens, stats.reloads) +
+              msg('render.preroll', fmtS(stats.prerollMs / 1000), stats.prerollFrames) +
+              msg('render.average', (stats.stepMs / needFrames).toFixed(1), (stats.capMs / needFrames).toFixed(1), capSize[0], capSize[1], Math.round(stats.capBytes / needFrames / 1024)) +
+              msg('render.write', (stats.writeMs / needFrames).toFixed(1), stats.writeWaits, (stats.covMs / needFrames).toFixed(1)) +
+              msg('render.mux', fmtS(stats.encEndMs / 1000), fmtS(muxMs / 1000))
             : '';
         console.log(
-            `render ${profile.name}: ${to - from} frames ${W}x${H}${capTag}@${+outFps.toFixed(3)} · ${segs.length} segments (${dirty.length} rendered, ${reused} reused) · ` +
-                `${dirty.length ? `${workers} worker${workers === 1 ? '' : 's'} (${why}${handovers ? `, ${handovers} handover${handovers === 1 ? '' : 's'}` : ''})` : 'nothing to render'} · ${rate}${fmtS((Date.now() - t0) / 1000)} → ${shown(outFile)} (${fmtMB(fs.statSync(outFile).size)})` +
+            msg('render.result', profile.name, to - from, W, H, capTag, +outFps.toFixed(3), segs.length, dirty.length, reused) +
+                `${dirty.length ? msg('render.workers', workers, why, handovers ? msg('render.handover', handovers) : '') : msg('render.reused')} · ${rate}${fmtS((Date.now() - t0) / 1000)} → ${shown(outFile)} (${fmtMB(fs.statSync(outFile).size)})` +
                 timing +
-                (note ? `\nnote: ${note}` : '') +
-                (pageErrorReport() ? `\nPROBLEM: ${pageErrorReport()} (find where with vk check)${suspect ? `; ${suspect} segment${suspect === 1 ? '' : 's'} drawn by a broken page will render again next time` : ''}` : '') +
-                (args.proxy && !audio ? '\nnote: no --audio, so the proxy is silent' : '') +
+                (note ? msg('render.note', note) : '') +
+                (pageErrorReport() ? msg('render.problem', pageErrorReport(), suspect ? msg('render.suspect', suspect) : '') : '') +
+                (args.proxy && !audio ? msg('render.silent') : '') +
                 snapNote +
-                (stale ? `\nnote: a source file changed while this was rendering; ${stale} segment${stale === 1 ? '' : 's'} will render again next time` : '')
+                (stale ? msg('render.rerun', stale) : '')
         );
     } finally {
         if (partial) fs.rmSync(partial, { force: true });

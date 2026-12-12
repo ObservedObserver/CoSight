@@ -1,3 +1,4 @@
+import { msg } from './i18n.mjs';
 /**
  * Serving a version tree (lib/trees.mjs) as a film page.
  *
@@ -36,7 +37,6 @@ const configOf = (root) => CONFIGS.map((n) => path.join(root, n)).find((f) => fs
  * got its plugins inline (the kit's own tests do) cannot be rebuilt for another root.
  */
 export const treesServable = (root) => !!configOf(root);
-export const NOT_SERVABLE = '工程目录里没有 vite.config 文件，无法预览旧版本';
 
 const within = (p, base) => p === base || p.startsWith(base + '/');
 const posix = (p) => p.split(path.sep).join('/');
@@ -71,7 +71,7 @@ function outsideImports(root, dir) {
 /** A Vite server for the tree at `dir`, configured as the project at `root` is. */
 export async function createTreeServer({ root, dir, base = '/', port = null, httpServer = null }) {
     const configFile = configOf(root);
-    if (!configFile) throw new Error(NOT_SERVABLE);
+    if (!configFile) throw new Error(msg('tree.config'));
     const vite = await viteOf(root);
     return vite.createServer({
         configFile,
@@ -130,7 +130,7 @@ export function treeHost(server) {
     };
     const hand = async (id, req, res, next) => {
         const c = childFor(id);
-        if (!c) return fail(res, 404, '没有这个版本：' + id);
+        if (!c) return fail(res, 404, msg('tree.version') + id);
         try {
             // Whatever the tree's server does not answer ends here. Handing it on would let the project's own server
             // answer with today's version of the same path: a page mixed from two versions (and two copies of React),
@@ -138,10 +138,10 @@ export function treeHost(server) {
             // Vite reports the error and then passes the request on.
             (await c.ready).middlewares(req, res, (err) => {
                 if (res.headersSent) return;
-                fail(res, err ? 500 : 404, err ? '这个版本里的文件没有处理成功：' + (err?.message || err) : '这个版本的预览里没有 ' + String(req.originalUrl || req.url).split('?')[0] + '（文件不存在，或没有编译成功，原因在预览服务的日志里）');
+                fail(res, err ? 500 : 404, err ? msg('tree.file') + (err?.message || err) : msg('tree.noFile', String(req.originalUrl || req.url).split('?')[0]));
             });
         } catch (e) {
-            fail(res, 500, '这个版本的预览没有起来：' + (e?.message || e));
+            fail(res, 500, msg('tree.start') + (e?.message || e));
         }
     };
     const middleware = (req, res, next) => {
@@ -149,7 +149,7 @@ export function treeHost(server) {
         if (url.startsWith(TREE_PREFIX)) {
             const rest = url.slice(TREE_PREFIX.length);
             const id = rest.split(/[/?#]/, 1)[0];
-            if (!TREE_ID.test(id)) return fail(res, 404, '没有这个版本');
+            if (!TREE_ID.test(id)) return fail(res, 404, msg('tree.missing'));
             if (rest === id) { res.writeHead(302, { location: TREE_PREFIX + id + '/' }); return res.end(); }
             return hand(id, req, res, next);
         }
@@ -192,7 +192,7 @@ const isFree = (port) => new Promise((res) => {
  * Returns { url, close, via }: `url` replaces cfg.url for openPage / pageUrl.
  */
 export async function serveTree(cfg, id) {
-    if (!readCheckpoint(cfg.dir, id)) throw new Error('没有这个版本：' + id);
+    if (!readCheckpoint(cfg.dir, id)) throw new Error(msg('tree.version') + id);
     const origin = cfg.url.replace(/\/$/, '');
     try {
         const r = await fetch(origin + '/__vk/trees', { signal: AbortSignal.timeout(2000) });

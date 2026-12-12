@@ -9,6 +9,7 @@
  * yet. The export approval lapses after 12 hours, so the next round of work starts as a draft again.
  * The stage lives in <project>/.video-kit/stage.json (not part of the render cache's source hash).
  */
+import { msg } from './lib/i18n.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, readJson, writeJsonAtomic } from './lib/core.mjs';
@@ -32,11 +33,11 @@ export function requireExport(cfg) {
     const s = readStage(cfg);
     if (s.stage === 'export') return;
     throw new Error(
-        `this project is in the draft stage${s.lapsed ? ` (the export approval of ${hm(new Date(s.lapsed.at))} has lapsed)` : ''}, and a final render is the export step.\n` +
-            '  for the user to watch:  vk review --audio <mix>   the live page with sound, nothing to render\n' +
-            '  for an AI reviewer:     vk proxy --audio <mix>    a small 15 fps MP4, re-rendering only what changed\n' +
-            '  to check it yourself:   vk check                  page errors and blank stretches, no MP4\n' +
-            'When the user has asked for the finished file:  vk stage export --by "<their words>"  and render again.'
+        msg('stage.refused', s.lapsed ? msg('stage.expired', hm(new Date(s.lapsed.at))) : '') +
+            msg('stage.watch') +
+            msg('stage.proxy') +
+            msg('stage.check') +
+            msg('stage.approve')
     );
 }
 
@@ -45,13 +46,13 @@ export default async function stage(args) {
     const want = args._[0];
     if (want === 'export') {
         const by = typeof args.by === 'string' ? args.by.trim() : '';
-        if (!by) throw new Error('say what the user asked for: vk stage export --by "<their words>"');
+        if (!by) throw new Error(msg('stage.words'));
         fs.mkdirSync(path.dirname(file(cfg)), { recursive: true });
         writeJsonAtomic(file(cfg), { stage: 'export', by, at: new Date().toISOString() });
     } else if (want === 'draft') {
         fs.mkdirSync(path.dirname(file(cfg)), { recursive: true });
         writeJsonAtomic(file(cfg), { stage: 'draft', at: new Date().toISOString() });
-    } else if (want !== undefined) throw new Error('usage: vk stage [export --by "<the user\'s words>" | draft]');
+    } else if (want !== undefined) throw new Error(msg('stage.usage'));
     const s = readStage(cfg);
-    console.log(s.stage === 'export' ? `stage: export (asked ${hm(s.at)}: "${s.by}"; final renders allowed until ${hm(s.until)})` : `stage: draft (review page, proxy and check; no final render)${s.lapsed ? ' · the last export approval has lapsed' : ''}`);
+    console.log(s.stage === 'export' ? msg('stage.export', hm(s.at), s.by, hm(s.until)) : msg('stage.draft', s.lapsed ? msg('stage.lapsed') : ''));
 }

@@ -1,3 +1,4 @@
+import { msg } from './i18n.mjs';
 /**
  * Computing and caching the difference between two checkpoints of a cut, and the background job the review page waits
  * for. The algorithms are in lib/diff.mjs; this file loads the two versions, runs them and stores the result in
@@ -16,7 +17,7 @@ import { deps, launch, readJson, sha, writeJsonAtomic } from './core.mjs';
 import { alignShots, buildHunks, checkNotes, pictureChanges, structureChanges, PICTURE } from './diff.mjs';
 import { FP_H, FP_RATE, FP_W, fpKey, loadFingerprint, readStructure, recapture, saveFingerprint, scanFilm } from './fingerprint.mjs';
 import { checkpointDir, checkpointOf, compareTrees, readCheckpoint, treeFiles } from './trees.mjs';
-import { NOT_SERVABLE, TREE_PREFIX, serveTree, treesServable } from './tree-server.mjs';
+import { TREE_PREFIX, serveTree, treesServable } from './tree-server.mjs';
 
 export const DIFF_VERSION = 2;
 /** What a note can point at in the older version: enough of its tracks to place the note's window (see checkNotes). */
@@ -42,12 +43,12 @@ const baseName = (cfg, a, b) => {
 
 /** The two checkpoints "compare with the round before" means for a round of a cut, or why there is nothing to compare. */
 export function roundPair(cfg, page, round) {
-    if (!(round > 1)) return { reason: '这是第一轮，没有上一轮可比' };
-    if (!treesServable(cfg.dir)) return { reason: NOT_SERVABLE };
+    if (!(round > 1)) return { reason: msg('diff.first') };
+    if (!treesServable(cfg.dir)) return { reason: msg('tree.config') };
     const b = checkpointOf(cfg.dir, page, round);
     const a = checkpointOf(cfg.dir, page, round - 1);
-    if (!b) return { reason: `R${round} 没有留下检查点（重新生成一次审片链接即可）` };
-    if (!a) return { reason: `R${round - 1} 开始时还没有检查点功能，从下一轮起可以对比` };
+    if (!b) return { reason: msg('diff.missing', round) };
+    if (!a) return { reason: msg('diff.legacy', round - 1) };
     return { a, b };
 }
 
@@ -79,8 +80,8 @@ async function loadSide(browser, cfg, cp, { ffmpeg, lanes, log, onProgress }) {
     } catch (e) {
         // say which version would not open, and what its page said: "Timeout 180000ms exceeded" alone explains nothing
         const round = cp.ref?.round ? `R${cp.ref.round}` : cp.id;
-        const said = pageErrors.length ? `；页面报错：${firstLine(pageErrors[0])}` : '';
-        throw new Error(`${round} 的画面没有打开（检查点 ${cp.id}）：${firstLine(e)}${said}`);
+        const said = pageErrors.length ? msg('diff.pageError', firstLine(pageErrors[0])) : '';
+        throw new Error(msg('diff.load', round, cp.id, firstLine(e), said));
     } finally {
         await served.close();
     }
@@ -103,10 +104,10 @@ export async function computeDiff(cfg, a, b, { force = false, lanes = null, log 
     // A pair that failed a moment ago fails the same way: say so instead of scanning for minutes again. (A dev server
     // started before failures were recorded keeps asking for new jobs; each now ends here at once.)
     const failed = force ? null : readJson(failFile);
-    if (failed?.error && Date.now() - Date.parse(failed.at) < FAILED_RETRY_AFTER) throw new Error(`${failed.error}（${new Date(failed.at).toLocaleTimeString('en-GB')} 那次尝试的结果；vk diff --force 重试）`);
+    if (failed?.error && Date.now() - Date.parse(failed.at) < FAILED_RETRY_AFTER) throw new Error(msg('diff.retry', failed.error, new Date(failed.at).toLocaleTimeString('en-GB')));
     // one job per pair: a second one would scan the same two films again, and the two would undo each other's lock
     const other = readLock(lockFile);
-    if (other && other.pid !== process.pid) throw new Error(`另一个 vk diff 正在算这两个版本的对比（pid ${other.pid}，进度 ${Math.round((other.progress ?? 0) * 100)}%），等它结束即可`);
+    if (other && other.pid !== process.pid) throw new Error(msg('diff.busy', other.pid, Math.round((other.progress ?? 0) * 100)));
     const beat = (progress) => { try { writeJsonAtomic(lockFile, { pid: process.pid, at: new Date(t0).toISOString(), beat: new Date().toISOString(), progress }); } catch {} };
     beat(0);
     try {
@@ -201,7 +202,7 @@ export function diffStatus(cfg, page, round, notes = []) {
     if (lock) return { schema: 1, status: 'building', pair: ids, progress: lock.progress ?? 0 };
     const failed = readJson(baseName(cfg, pair.a, pair.b) + '.failed.json');
     if (failed?.error && Date.now() - Date.parse(failed.at) < FAILED_RETRY_AFTER) {
-        return { schema: 1, status: 'unavailable', failed: true, pair: ids, reason: `没有算出来：${failed.error}。${Math.round(FAILED_RETRY_AFTER / 60_000)} 分钟后会自动再试，也可以运行 vk diff --force 立即重试` };
+        return { schema: 1, status: 'unavailable', failed: true, pair: ids, reason: msg('diff.failed', failed.error, Math.round(FAILED_RETRY_AFTER / 60_000)) };
     }
     return { schema: 1, status: 'none', pair: ids };
 }
@@ -232,4 +233,27 @@ export function pruneDiffs(cfg) {
         if (m && !(readCheckpoint(cfg.dir, m[1]) && readCheckpoint(cfg.dir, m[2]))) { fs.rmSync(path.join(dir, name), { force: true }); n++; }
     }
     return n;
+}
+
+// Checkpoints and --json keep the original schema. Only format CoSight's descriptions
+// for display, leaving before/after text, paths and reviewer input untouched.
+export function describeChange(d) {
+    const { kind, track, before, after, delta, db, what } = d;
+    if (kind === 'timing' && Number.isFinite(delta)) {
+        const key = track === 'voice' ? (delta > 0 ? 'change.voiceLong' : 'change.voiceShort')
+            : (delta > 0 ? 'change.shotLong' : 'change.shotShort');
+        return msg(key, Math.abs(delta).toFixed(2));
+    }
+    if (kind === 'shots') return msg(d.a ? (d.ids ? 'change.removed' : 'change.replaced') : 'change.added');
+    if (kind === 'audio') {
+        if (what === '这一段声音不同' || !db) return msg('change.audio');
+        return msg(db > 0 ? 'change.louder' : 'change.quieter', Math.abs(db));
+    }
+    if (kind === 'voice') {
+        if (before == null && after == null) return msg('change.take');
+        return msg(before == null ? 'change.addVoice' : after == null ? 'change.removeVoice' : 'change.editVoice');
+    }
+    const label = { subs: 'track.subs', headlines: 'track.headlines', annotations: 'track.annotations', chapters: 'change.chapter' }[track];
+    if (!label) return what;
+    return msg(before == null ? 'change.add' : after == null ? 'change.remove' : 'change.edit', msg(label));
 }

@@ -48,10 +48,7 @@ export async function inspectClip(page, id, lane, readPeaks = false) {
 
 export function readLanes() {
     return [...document.querySelectorAll('.lane-label')].map(el => {
-        const summary = el.querySelector('small').textContent;
-        const count = /^(\d+) (?:章|个|句|段编排)$/.exec(summary);
-        // A single music clip shows its filename in place of a count.
-        return { label: el.firstChild.textContent, count: count ? Number(count[1]) : 1 };
+        return { label: el.firstChild.textContent, count: Number(el.dataset.count) };
     });
 }
 
@@ -203,7 +200,7 @@ async function main() {
                     record.status = 'browser unavailable';
                     throw new Error(browserFailure);
                 }
-                page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+                page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1400, height: 900 } });
                 await inspect(page, record);
             } catch (error) {
                 record.error = error.message;

@@ -1,3 +1,4 @@
+import { msg } from './i18n.mjs';
 /**
  * What the agent did about each review note: the other half of the notes loop. The reviewer writes notes on the page
  * (review-notes.mjs); the agent answers each one with `vk notes --resolve`, and the page shows the answer beside the
@@ -11,7 +12,12 @@ import path from 'node:path';
 import { sha, writeJsonAtomic } from './core.mjs';
 import { readNotes } from './review-notes.mjs';
 
-export const STATUSES = { done: '已改', declined: '未采纳', question: '待确认', open: '未处理' };
+export const STATUSES = {
+    get done() { return msg('status.done'); },
+    get declined() { return msg('status.declined'); },
+    get question() { return msg('status.question'); },
+    get open() { return msg('status.pending'); },
+};
 const file = (root, page) => path.join(root, '.video-kit', 'review-status', sha(page) + '.json');
 
 export function readStatus(root, page) {
@@ -27,12 +33,12 @@ export function notesWithStatus(root, page, round) {
 
 /** `ref` is a note id or the start of one (at least 4 characters), looked up in this cut's notes of every round. */
 export function resolveNote(root, page, ref, { status, reply = '', by = 'agent' }) {
-    if (!Object.hasOwn(STATUSES, status)) throw new Error('--as 应为 ' + Object.keys(STATUSES).join(' | '));
-    if (status !== 'done' && status !== 'open' && !String(reply).trim()) throw new Error('未采纳或待确认时要用 --reply 写明原因或要问的问题');
+    if (!Object.hasOwn(STATUSES, status)) throw new Error(msg('status.allowed') + Object.keys(STATUSES).join(' | '));
+    if (status !== 'done' && status !== 'open' && !String(reply).trim()) throw new Error(msg('status.reply'));
     const all = readNotes(root).filter(n => n.page === page);
     const hits = all.filter(n => n.id === ref || (ref.length >= 4 && n.id.startsWith(ref)));
-    if (!hits.length) throw new Error('找不到这条意见：' + ref);
-    if (hits.length > 1) throw new Error(`「${ref}」对应 ${hits.length} 条意见，请多写几位 id`);
+    if (!hits.length) throw new Error(msg('status.missing') + ref);
+    if (hits.length > 1) throw new Error(msg('status.ambiguous', ref, hits.length));
     const note = hits[0], target = file(root, page), notes = readStatus(root, page);
     if (status === 'open') delete notes[note.id];
     else notes[note.id] = { status, ...(String(reply).trim() && { reply: String(reply).trim().slice(0, 2000) }), by: String(by), at: new Date().toISOString() };

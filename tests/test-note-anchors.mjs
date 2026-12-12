@@ -20,7 +20,7 @@ function project(name) {
     return dir;
 }
 function cli(dir, ...args) {
-    return execFileSync(process.execPath, [path.resolve(here, '../scripts/vk.mjs'), 'notes', '--project', dir, ...args],
+    return execFileSync(process.execPath, [path.resolve(here, '../scripts/vk.mjs'), 'notes', '--lang', 'zh', '--project', dir, ...args],
         { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
@@ -325,7 +325,7 @@ async function browserChecks(dir) {
         await server.listen();
         const base = 'http://127.0.0.1:' + server.httpServer.address().port;
         browser = await chromium.launch({ headless: true });
-        const page = await browser.newPage({ viewport: { width: 1440, height: 760 }, deviceScaleFactor: 1 });
+        const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 760 }, deviceScaleFactor: 1 });
         await pageChecks(page, dir, base);
     } finally {
         await browser?.close();

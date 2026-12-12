@@ -20,7 +20,7 @@ fs.writeFileSync(path.join(dir, 'index.html'), `<!doctype html><title>UI 测试�
   setTimeout(() => { window.__director = { ready: true, fps, totalFrames: 20 * fps, width: 1920, height: 1080, cuts: [5, 12],
     setFrame: async f => { document.getElementById('f').textContent = f; } }; }, 700);
 </script></body>`);
-const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 const server = http.createServer((q, s) => {
     const pathname = new URL(q.url, 'http://localhost').pathname;
     const file = path.join(dir, pathname === '/' ? 'index.html' : pathname);
@@ -34,7 +34,7 @@ try {
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${server.address().port}/vk-review.html?page=comp%3Dui&fps=30`;
     browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } });
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     const time = async () => secs((await page.locator('#time').textContent()).split(' / ')[0]);
     const active = () => page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
@@ -192,6 +192,10 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(150);
     ok('at phone width nothing overflows sideways', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.selectOption('#language', 'en');
+    await page.waitForFunction(() => document.documentElement.lang === 'en' && document.querySelectorAll('.note').length === 3);
+    ok('the standalone page switches languages without losing local notes', await page.textContent('#save') === 'Save');
+    ok('the English toolbar fits at phone width', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     ok('no JavaScript exceptions', errors.length === 0);
     console.log(`${passed} checks passed`);
 } finally {

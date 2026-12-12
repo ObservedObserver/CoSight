@@ -1,3 +1,4 @@
+import { msg } from './i18n.mjs';
 /**
  * Picture fingerprints: a film walked at a few frames per second, each frame kept as a small YUV picture.
  * Comparing two versions of a film is then comparing two fingerprints cell by cell (lib/diff.mjs), with no MP4 and no
@@ -179,7 +180,7 @@ export async function readStructure(browser, cfg, { onError = () => {} } = {}) {
         const r = await fetch(base + '/__vk/probe-url', { signal: AbortSignal.timeout(5000) });
         probe = r.ok && /json/.test(r.headers.get('content-type') || '') ? (await r.json()).url : null;
     } catch { probe = null; }
-    if (!probe) return { ok: false, reason: '预览服务没有时间线探针（kit 插件未接入或需要重启）', tracks: {} };
+    if (!probe) return { ok: false, reason: msg('probe.missing'), tracks: {} };
     const srcFps = cfg.speed ? (cfg.fps ?? 60) / cfg.speed : null;
     const p = await openPage(browser, { ...cfg, query: { ...cfg.query, review: '1' } }, { t: 0, fps: srcFps, size: cfg.size || [1920, 1080], onError });
     try {
@@ -189,7 +190,7 @@ export async function readStructure(browser, cfg, { onError = () => {} } = {}) {
             const d = window.__director, details = window.__reviewDetails;
             return { ok: !!details && Array.isArray(details.tracks), reason: auto?.reason || '', details, lead: Number(d.lead || 0), clock: details?.clock || 'source', duration: d.totalFrames / d.fps };
         }, probe);
-        if (!got.ok) return { ok: false, reason: got.reason || '这条剪辑没有可读的镜头表', tracks: {} };
+        if (!got.ok) return { ok: false, reason: got.reason?.key ? msg(got.reason.key, ...got.reason.args) : got.reason || msg('probe.unreadable'), tracks: {} };
         const factor = cfg.speed ? 1 / cfg.speed : 1;
         const film = (t) => (got.clock === 'film' ? Number(t) : (Number(t) + got.lead) * factor);
         const tracks = {};

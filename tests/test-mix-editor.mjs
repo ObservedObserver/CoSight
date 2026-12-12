@@ -68,11 +68,13 @@ try {
     const state = async () => { const r = await fetch(api); assert.equal(r.status, 200); return r.json(); };
     const initial = await state();
     browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage();
+    const page = await browser.newPage({ locale: 'en-US' });
     page.setDefaultTimeout(12000);
     await page.goto(review.href);
     await page.waitForFunction(() => document.querySelector('#time').textContent.startsWith('00:01.00'));
     await page.click('#mix-toggle');   // the mix panel opens from the control row
+    assert.equal(await page.textContent('#mix-save'), 'Save');
+    assert.equal(await page.textContent('#mix-mode-original'), 'Original');
     for (const [mode, file] of [['voice', 'voice.wav'], ['music', 'music.wav'], ['original', 'mix.wav']]) {
         await page.click('#mix-mode-' + mode);
         await page.waitForFunction(file => { const a = document.querySelector('#audio'); return a.readyState >= 2 && a.currentSrc.endsWith('/' + file) && Math.abs(a.currentTime - 1) < .02 && a.paused; }, file);

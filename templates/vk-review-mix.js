@@ -1,17 +1,18 @@
+import { msg, htmlText } from './vk-review-i18n.mjs';
 // Audition is local to this tab. Only an explicit save or reset changes the cut.
 export function mountMixEditor(panel, profile, audition) {
     panel.innerHTML = `
-        <h3>分轨试听与音量</h3>
-        <div class="mix-modes" role="group" aria-label="试听音轨">
-            <button id="mix-mode-edited">调整后</button><button id="mix-mode-original">原混音</button>
-            <button id="mix-mode-voice">只听人声</button><button id="mix-mode-music">只听配乐</button>
+        <h3>${htmlText('mix.title')}</h3>
+        <div class="mix-modes" role="group" aria-label="${htmlText('mix.tracks')}">
+            <button id="mix-mode-edited">${htmlText('mix.edited')}</button><button id="mix-mode-original">${htmlText('mix.original')}</button>
+            <button id="mix-mode-voice">${htmlText('mix.voice')}</button><button id="mix-mode-music">${htmlText('mix.music')}</button>
         </div>
-        <div class="mix-gain"><label for="mix-voice-db">人声</label>
+        <div class="mix-gain"><label for="mix-voice-db">${htmlText('track.vocals')}</label>
             <input type="range" id="mix-voice-db" min="-24" max="0" step="1" value="0"><output for="mix-voice-db" id="mix-voice-value">0 dB</output></div>
-        <div class="mix-gain"><label for="mix-music-db">配乐</label>
+        <div class="mix-gain"><label for="mix-music-db">${htmlText('track.music')}</label>
             <input type="range" id="mix-music-db" min="-24" max="0" step="1" value="0"><output for="mix-music-db" id="mix-music-value">0 dB</output></div>
-        <div class="mix-actions"><button id="mix-discard" class="ghost">撤销调整</button><button id="mix-reset" class="ghost">恢复原混音</button><button id="mix-save" class="primary">保存</button></div>
-        <div id="mix-status" role="status"></div><button id="mix-reload" hidden>重新读取设置</button>`;
+        <div class="mix-actions"><button id="mix-discard" class="ghost">${htmlText('mix.discard')}</button><button id="mix-reset" class="ghost">${htmlText('mix.reset')}</button><button id="mix-save" class="primary">${htmlText('save')}</button></div>
+        <div id="mix-status" role="status"></div><button id="mix-reload" hidden>${htmlText('mix.reload')}</button>`;
 
     const field = id => panel.querySelector('#mix-' + id);
     const endpoints = { original: profile.originalUrl, voice: profile.voiceUrl, music: profile.musicUrl };
@@ -60,13 +61,13 @@ export function mountMixEditor(panel, profile, audition) {
             if (response.status === 409) {
                 conflict = true;
                 field('reload').hidden = false;
-                throw new Error('另一页已保存新版音量。请重新读取设置后再调整。');
+                throw new Error(msg('mix.conflict'));
             }
-            throw new Error('混音请求失败（HTTP ' + response.status + '），请重试。');
+            throw new Error(msg('mix.request', response.status));
         }
         const result = await response.json();
         if (!Number.isFinite(result.voiceDb) || !Number.isFinite(result.musicDb) || !result.url || result.revision == null) {
-            throw new Error('无法读取混音设置，请确认预览服务已更新。');
+            throw new Error(msg('mix.readFailed'));
         }
         return result;
     }
@@ -76,7 +77,7 @@ export function mountMixEditor(panel, profile, audition) {
         previewVersion++;
     }
     function showEditState() {
-        status(equal(saved, gains()) ? '已保存的音量' : '试听中 · 尚未保存');
+        status(equal(saved, gains()) ? msg('mix.savedLevels') : msg('mix.preview'));
     }
     function queuePreview() {
         cancelPreview();
@@ -89,7 +90,7 @@ export function mountMixEditor(panel, profile, audition) {
             showEditState();
             return;
         }
-        status('正在准备试听，完成后切换…');
+        status(msg('mix.preparing'));
         pendingTimer = setTimeout(() => { queued = true; prepare(); }, 220);
     }
     async function prepare() {
@@ -118,14 +119,14 @@ export function mountMixEditor(panel, profile, audition) {
         mode = next;
         audition(endpoints[next]);
         controls();
-        status(next === 'original' ? '正在试听原混音' : '正在试听原始分轨');
+        status(next === 'original' ? msg('mix.originalPreview') : msg('mix.stemsPreview'));
     }
     async function load() {
         cancelPreview();
         writing = true;
         field('reload').hidden = true;
         controls();
-        status('正在读取音量…');
+        status(msg('mix.loading'));
         try {
             saved = await request();
             conflict = false;
@@ -142,13 +143,13 @@ export function mountMixEditor(panel, profile, audition) {
         cancelPreview();
         writing = true;
         controls();
-        status('正在保存音量…');
+        status(msg('mix.saving'));
         try {
             saved = await request(values);
             setGains(saved);
             mode = 'edited';
             audition(saved.url);
-            status(equal(saved, neutral) ? '已恢复原混音' : '音量已保存，代理片和导出将采用此设置');
+            status(equal(saved, neutral) ? msg('mix.restored') : msg('mix.saved'));
         } catch (error) {
             status(error.message);
         } finally { writing = false; controls(); }
@@ -156,7 +157,7 @@ export function mountMixEditor(panel, profile, audition) {
     for (const key of modes) field('mode-' + key).onclick = () => selectMode(key);
     for (const track of tracks) {
         const slider = field(track + '-db');
-        slider.oninput = () => { cancelPreview(); controls(); status('松开后试听'); };
+        slider.oninput = () => { cancelPreview(); controls(); status(msg('mix.release')); };
         slider.onchange = queuePreview;
     }
     field('save').onclick = () => save(gains());

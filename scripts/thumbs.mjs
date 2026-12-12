@@ -1,4 +1,5 @@
 // vk thumbs [--every 4] [--width 240] [--force] — film-time sprites for the review timeline.
+import { msg } from './lib/i18n.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -96,21 +97,21 @@ export default async function thumbs(args) {
     const width = Number(args.width ?? 240);
     const speed = Number(cfg.speed ?? 1);
     const interval = args.every === undefined ? null : Number(args.every);
-    if (!Number.isSafeInteger(width) || width < 1 || args.width === true) throw new Error('--width must be a positive integer');
-    if (interval !== null && (!Number.isFinite(interval) || interval <= 0 || args.every === true)) throw new Error('--every must be a positive number');
-    if (!Number.isFinite(speed) || speed <= 0) throw new Error('--speed must be a positive number');
+    if (!Number.isSafeInteger(width) || width < 1 || args.width === true) throw new Error(msg('thumbs.width'));
+    if (interval !== null && (!Number.isFinite(interval) || interval <= 0 || args.every === true)) throw new Error(msg('thumbs.every'));
+    if (!Number.isFinite(speed) || speed <= 0) throw new Error(msg('thumbs.speed'));
 
     const dir = thumbsDir(cfg);
     const lock = claimThumbs(cfg, job?.token);
     if (!lock) {
-        console.log('thumbs: build already in progress');
+        console.log(msg('thumbs.busy'));
         return;
     }
     let tmp;
     try {
         const previous = readThumbs(cfg);
         if (!args.force && previous && !previous.stale && previous.cell[0] === width && previous.every === (interval ?? defaultEvery(previous.duration))) {
-            console.log(`thumbs: up to date · ${previous.count} frames`);
+            console.log(msg('thumbs.current', previous.count));
             return;
         }
         const fingerprint = reviewFingerprint(cfg, null);
@@ -122,7 +123,7 @@ export default async function thumbs(args) {
             duration = clock.info.total / clock.outFps;
             every = interval ?? defaultEvery(duration);
             count = Math.ceil(duration / every);
-            if (!Number.isSafeInteger(count) || count < 1) throw new Error('invalid thumbnail count for this film and interval');
+            if (!Number.isSafeInteger(count) || count < 1) throw new Error(msg('thumbs.invalid'));
             const [w, h] = clock.info.size;
             cell = [width, Math.max(2, 2 * Math.round(width * h / w / 2))];
             tmp = fs.mkdtempSync(path.join(dir, '.capture-'));
@@ -130,9 +131,9 @@ export default async function thumbs(args) {
         } finally {
             await browser.close();
         }
-        if (missing.length === count) throw new Error(`no frames captured · ${count} failed${firstError ? ' · ' + firstError : ''}`);
+        if (missing.length === count) throw new Error(msg('thumbs.failed', count, firstError ? ' · ' + firstError : ''));
         const sheets = await writeThumbSheets(ffmpeg, tmp, count, cell, missing);
-        if (!lock.owned()) throw new Error('thumbnail build lock expired during capture');
+        if (!lock.owned()) throw new Error(msg('thumbs.lock'));
         for (const name of sheets) fs.renameSync(path.join(tmp, name), path.join(dir, name));
         writeJsonAtomic(path.join(dir, 'index.json'), {
             version: 1, fingerprint, generatedAt: new Date().toISOString(), query: cfg.query, speed, duration, every, count, cell, cols, perSheet, sheets,
@@ -140,8 +141,8 @@ export default async function thumbs(args) {
         for (const name of fs.readdirSync(dir)) {
             if (/^sprite-[\w-]+\.jpg$/.test(name) && !sheets.includes(name)) fs.unlinkSync(path.join(dir, name));
         }
-        console.log(`thumbs: ${count} frames every ${every} s · ${sheets.length} sheet${sheets.length === 1 ? '' : 's'} · ${((Date.now() - t0) / 1000).toFixed(1)} s` +
-            (missing.length ? ` · ${missing.length} failed` : ''));
+        console.log(msg('thumbs.result', count, every, msg('thumbs.sheets', sheets.length), ((Date.now() - t0) / 1000).toFixed(1)) +
+            (missing.length ? msg('thumbs.partial', missing.length) : ''));
     } finally {
         try {
             if (tmp) fs.rmSync(tmp, { recursive: true, force: true });

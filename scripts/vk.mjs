@@ -3,6 +3,8 @@
  * Video kit CLI — one entry for every render/check/export step. See ../SKILL.md.
  *   node <kit>/scripts/vk.mjs <command> [args]      (run from the project folder, or pass --project DIR)
  */
+import { msg, withLanguage } from './lib/i18n.mjs';
+import { languages, resolveLanguage } from '../templates/vk-review-i18n.mjs';
 import { parseArgs } from './lib/core.mjs';
 
 const COMMANDS = {
@@ -30,12 +32,19 @@ const COMMANDS = {
     setup: async (a) => (await import('./doctor.mjs')).setup(a),
 };
 
-const [cmd, ...rest] = process.argv.slice(2);
-if (!COMMANDS[cmd]) {
-    console.log(`usage: vk <${Object.keys(COMMANDS).join(' | ')}> [args]   (details: SKILL.md, or the header of each script)`);
-    process.exit(cmd ? 1 : 0);
+const args = parseArgs(process.argv.slice(2));
+const cmd = args._.shift();
+args.lang ??= process.env.COSIGHT_LANG || undefined;
+if (args.lang !== undefined && !languages.includes(args.lang)) {
+    console.error('--lang: ' + languages.join(' | '));
+    process.exit(1);
 }
-COMMANDS[cmd](parseArgs(rest)).catch((e) => {
+const language = resolveLanguage(args.lang, process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG);
+if (args.help || !Object.hasOwn(COMMANDS, cmd)) {
+    withLanguage(language, () => console.log(msg('cli.usage', Object.keys(COMMANDS).join(' | '), languages.join('|'))));
+    process.exit(cmd && !args.help ? 1 : 0);
+}
+withLanguage(language, () => COMMANDS[cmd](args)).catch((e) => {
     console.error(process.env.VK_DEBUG ? e.stack : `vk ${cmd}: ${e.message}`);
     process.exit(1);
 });

@@ -1,4 +1,5 @@
 /** Read-only assembly data. Audio times are already on the finished-film clock. */
+import { translate } from '../../templates/vk-review-i18n.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -65,7 +66,7 @@ export function prompterScript(cfg, audioPath, explicit) {
     const given = explicit || cfg.prompter || cfg.review?.prompter;
     if (given) {
         const file = path.resolve(cfg.dir, given);
-        if (!fs.existsSync(file)) throw new Error('提词稿不存在：' + given);
+        if (!fs.existsSync(file)) throw Object.assign(new Error(translate('zh', 'data.scriptMissing', given)), { missingScript: given });
         return { source: path.relative(cfg.dir, file), lines: read(file) };
     }
     const dirs = [...new Set([audioPath && path.dirname(audioPath), path.join(cfg.dir, 'out')].filter(Boolean))].filter(d => fs.existsSync(d));
@@ -81,19 +82,28 @@ export function prompterScript(cfg, audioPath, explicit) {
 }
 
 export async function buildReviewData(cfg, audioPath, { script } = {}) {
+    // Backward-compatible display strings in the stored data have a fixed language.
+    const legacy = (key, ...args) => translate('zh', key, ...args);
     const profiles = cfg.review?.profiles || [];
     const profile = profiles.find(p => audioPath && path.resolve(cfg.dir, p.audio) === audioPath &&
         Object.entries(p.query || {}).every(([k, v]) => String(cfg.query[k] ?? '') === String(v)));
     const data = { version: 1, clock: 'film', generatedAt: new Date().toISOString(), audio: audioPath ? path.relative(cfg.dir, audioPath) : null, tracks: [], warnings: [] };
+    // Keep the original fields for older review pages. New pages localize from keys,
+    // since a single data file can be read by multiple reviewers.
+    data.warningMessages = [];
+    function warn(key, ...args) {
+        data.warningMessages.push([key, ...args]);
+        data.warnings.push(legacy(key, ...args));
+    }
     if (!profile) {
-        data.warnings.push('这条剪辑尚未接入配音分段信息；仍可播放、查看切点和记录意见。');
+        warn('data.noProfile');
     } else {
         const voice = readJson(path.resolve(cfg.dir, profile.voice));
         const meta = profile.meta ? readJson(path.resolve(cfg.dir, profile.meta)) : null;
         const byId = new Map((meta?.lines || []).map(l => [l.id, l]));
-        if (!voice?.lines) data.warnings.push('配音时间表缺失，请重新生成对应的音频。');
+        if (!voice?.lines) warn('data.voiceMissing');
         else if (Math.abs(Number(voice.speed ?? 1) - Number(cfg.speed ?? 1)) > 1e-6) {
-            data.warnings.push('配音时间表与画面速度不一致，已隐藏分段，避免显示错误的位置。');
+            warn('data.speed');
         } else {
             data.speed = voice.speed ?? 1;
             const cache = path.join(cfg.dir, '.video-kit', 'review-waveforms');
@@ -113,25 +123,27 @@ export async function buildReviewData(cfg, audioPath, { script } = {}) {
                 return clip;
             });
             for (const speaker of [...new Set(clips.map(c => c.speaker))]) {
-                data.tracks.push({ id: `voice-${speaker}`, label: '配音 · ' + (profile.speakers?.[speaker] || (speaker === 'N' ? '旁白' : speaker)), kind: 'voice', clips: clips.filter(c => c.speaker === speaker) });
+                const speakerName = profile.speakers?.[speaker] || (speaker === 'N' ? null : speaker);
+                data.tracks.push({ id: `voice-${speaker}`, speakerName, label: legacy('track.voice') + ' · ' + (speakerName ?? legacy('data.narrator')),
+                    kind: 'voice', clips: clips.filter(c => c.speaker === speaker) });
             }
             const absent = clips.filter(c => c.missingWave).length;
-            if (absent) data.warnings.push(`${absent} 段音频无法读取波形，时间块仍按配音清单显示。`);
+            if (absent) warn('data.wave', absent);
             if (profile.music) {
                 const file = path.resolve(cfg.dir, profile.music);
-                const clip = { id: 'music-bed', label: '配乐', kind: 'music', start: 0, end: Math.max(...clips.map(c => c.end)), source: profile.music };
+                const clip = { id: 'music-bed', label: legacy('track.music'), kind: 'music', start: 0, end: Math.max(...clips.map(c => c.end)), source: profile.music };
                 try { clip.wave = await waveform(file, ffmpeg, cache); clip.end = clip.wave.duration; }
-                catch { data.warnings.push('配乐波形暂不可用。'); }
-                data.tracks.push({ id: 'music', label: '配乐', kind: 'music', clips: [clip] });
+                catch { warn('data.music'); }
+                data.tracks.push({ id: 'music', label: legacy('track.music'), kind: 'music', clips: [clip] });
             }
             const report = profile.report ? readJson(path.resolve(cfg.dir, profile.report)) : null;
             if (report) {
                 data.mix = { lufs: report.mix_lufs, truePeak: report.mix_true_peak_dbfs, voiceEnd: report.voice_end, duration: report.film_len };
                 // Only numeric source-bar tuples are music edit boundaries. Other reports name a pre-rendered bed.
                 const runs = (report.music_runs || report.wolf_runs || []).filter(r => r.length === 3 && r.every(Number.isFinite));
-                if (runs.length) data.tracks.push({ id: 'music-edits', label: '配乐编排', kind: 'marker', clips: runs.map((r, i) => ({
-                    id: `music-run-${i}`, label: `原曲第 ${r[1]}–${r[2]} 小节`, start: Math.max(0, r[0]), end: runs[i + 1]?.[0] ?? report.film_len,
-                    kind: 'music', text: '编排落点；实际交叉淡化范围由混音脚本决定。', source: profile.report,
+                if (runs.length) data.tracks.push({ id: 'music-edits', label: legacy('track.arrangement'), kind: 'marker', clips: runs.map((r, i) => ({
+                    id: `music-run-${i}`, bars: [r[1], r[2]], label: legacy('data.bars', r[1], r[2]), start: Math.max(0, r[0]), end: runs[i + 1]?.[0] ?? report.film_len,
+                    kind: 'music', text: legacy('data.range'), source: profile.report,
                 })) });
             }
         }
@@ -141,13 +153,13 @@ export async function buildReviewData(cfg, audioPath, { script } = {}) {
         const voiceLines = data.tracks.filter(t => t.kind === 'voice').flatMap(t => t.clips).filter(c => c.text)
             .map(c => ({ start: c.speechStart ?? c.start, end: c.speechEnd ?? c.end, text: String(c.text).replace(/[{}]/g, '') }));
         if (found?.lines.length) data.prompter = found;
-        else if (voiceLines.length) data.prompter = { source: '配音时间表', lines: voiceLines.sort((a, b) => a.start - b.start) };
-    } catch (e) { data.warnings.push('提词稿读取失败：' + e.message); }
+        else if (voiceLines.length) data.prompter = { sourceKey: 'data.source', source: legacy('data.source'), lines: voiceLines.sort((a, b) => a.start - b.start) };
+    } catch (e) { if (e.missingScript) warn('data.scriptMissing', e.missingScript); else warn('data.script', e.message); }
     const editable = matchingMix(cfg, audioPath);
     if (editable) {
         if ([editable.voice, editable.music, editable.adapter].filter(Boolean).every(file => fs.existsSync(file))) {
             data.mixEditor = editorManifest(editable);
-        } else data.warnings.push('分轨素材缺失，暂时无法编辑音量。');
+        } else warn('data.stems');
     }
     const filename = `vk-review-data-${sha([cfg.query, audioPath, cfg.speed, script || null])}.json`;
     const dir = path.join(cfg.dir, '.video-kit', 'review-data');

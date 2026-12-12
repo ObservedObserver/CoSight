@@ -1,3 +1,4 @@
+import { msg } from './i18n.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -46,7 +47,7 @@ export async function withReviewLock(root, update) {
                 if (probeErr.code === 'ENOENT') reclaimed = true;
             }
             if (reclaimed) continue;
-            if (attempt >= 100) throw conflict('审片文件正被占用，请重试。锁文件 ' + file + ' 指向写入进程 PID。');
+            if (attempt >= 100) throw conflict(msg('notes.locked', file));
             await delay(30);
         }
     }
@@ -65,7 +66,7 @@ export function readLegacy(file) {
     try { source = fs.readFileSync(file, 'utf8'); }
     catch (e) { if (e.code === 'ENOENT') return []; throw e; }
     const rows = JSON.parse(source);
-    if (!Array.isArray(rows)) throw new Error('审片文件应为 JSON 数组');
+    if (!Array.isArray(rows)) throw new Error(msg('notes.array'));
     const seen = new Set();
     return rows.map(n => {
         const note = { ...n, round: n.round ?? 0 };
@@ -79,7 +80,7 @@ export function readLegacy(file) {
             note.id = base;
             for (let i = 2; seen.has(note.id); i++) note.id = base + '-' + i;
         }
-        if (seen.has(note.id)) throw new Error('审片意见 ID 重复：' + note.id);
+        if (seen.has(note.id)) throw new Error(msg('notes.duplicate') + note.id);
         seen.add(note.id);
         return note;
     });
@@ -94,7 +95,7 @@ export function reviewerFile(root, page, round, role) {
 }
 function readBatch(file) {
     const batch = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!Array.isArray(batch.notes)) throw new Error('意见文件缺少 notes：' + file);
+    if (!Array.isArray(batch.notes)) throw new Error(msg('notes.missing') + file);
     return batch.notes.map(n => ({ ...n, page: batch.page, round: batch.round, ...(batch.role && {role:batch.role}) }));
 }
 // A running older Vite process can serve these static files until it reloads its plugin.
@@ -164,11 +165,11 @@ const pick = (o, keys, n) => {
 function cleanAnchor(n) {
     const out = {};
     if (n.to != null) {
-        if (!Number.isFinite(n.to) || n.to <= n.t) throw new Error('to 应为晚于 t 的成片秒数');
+        if (!Number.isFinite(n.to) || n.to <= n.t) throw new Error(msg('notes.to'));
         out.to = n.to;
     }
     if (n.ctx != null) {
-        if (typeof n.ctx !== 'object' || Array.isArray(n.ctx)) throw new Error('ctx 应为对象');
+        if (typeof n.ctx !== 'object' || Array.isArray(n.ctx)) throw new Error(msg('notes.ctx'));
         const ctx = { chapter: short(n.ctx.chapter, 80), sub: short(n.ctx.sub, 200), shot: pick(n.ctx.shot, ['id', 'label', 'source']),
             voice: pick(n.ctx.voice, ['id', 'text', 'source']), target: pick(n.ctx.target, ['track', 'kind', 'id', 'label', 'source']) };
         for (const k of Object.keys(ctx)) if (ctx[k] === undefined) delete ctx[k];
@@ -176,7 +177,7 @@ function cleanAnchor(n) {
     }
     if (n.region != null) {
         const r = n.region, unit = v => Number.isFinite(v) && v >= 0 && v <= 1;
-        if (!r || typeof r !== 'object' || ![r.x, r.y, r.w, r.h].every(unit) || !(r.w > 0) || !(r.h > 0) || r.x + r.w > 1.0001 || r.y + r.h > 1.0001) throw new Error('region 应为画面内的 {x,y,w,h}（0–1）');
+        if (!r || typeof r !== 'object' || ![r.x, r.y, r.w, r.h].every(unit) || !(r.w > 0) || !(r.h > 0) || r.x + r.w > 1.0001 || r.y + r.h > 1.0001) throw new Error(msg('notes.bounds'));
         const round4 = v => Math.round(v * 10000) / 10000;
         out.region = { x: round4(r.x), y: round4(r.y), w: round4(r.w), h: round4(r.h) };
         const el = pick(r.el, ['text', 'comp', 'tag'], 200);
@@ -195,76 +196,76 @@ function cleanAnchor(n) {
  *   { type: 'gain',   track: 'music' | 'voice', db }              level change over the note's stretch [t, to]
  */
 function cleanEdit(e, note) {
-    if (!e || typeof e !== 'object' || Array.isArray(e)) throw new Error('edit 应为对象');
-    const id = v => { const s = short(v, 120); if (!s) throw new Error('edit 需要 track 和 id'); return s; };
+    if (!e || typeof e !== 'object' || Array.isArray(e)) throw new Error(msg('edit.object'));
+    const id = v => { const s = short(v, 120); if (!s) throw new Error(msg('edit.track')); return s; };
     const source = short(e.source, 300);
     const base = extra => ({ type: e.type, ...extra, ...(source && { source }) });
     if (e.type === 'text') {
-        if (typeof e.to !== 'string' || !e.to.trim() || typeof e.from !== 'string') throw new Error('改文字需要原文 from 和新文字 to');
-        if (e.to.trim() === e.from.trim()) throw new Error('新文字和原文一样');
+        if (typeof e.to !== 'string' || !e.to.trim() || typeof e.from !== 'string') throw new Error(msg('edit.words'));
+        if (e.to.trim() === e.from.trim()) throw new Error(msg('edit.same'));
         return base({ track: id(e.track), id: id(e.id), from: e.from.slice(0, 2000), to: e.to.trim().slice(0, 2000) });
     }
     if (e.type === 'timing') {
         const edge = v => {
             if (v == null) return undefined;
-            if (!Number.isFinite(v.from) || !Number.isFinite(v.to) || v.from < 0 || v.to < 0 || v.from === v.to) throw new Error('调时间需要不同的 from 和 to（成片秒数）');
+            if (!Number.isFinite(v.from) || !Number.isFinite(v.to) || v.from < 0 || v.to < 0 || v.from === v.to) throw new Error(msg('edit.times'));
             return { from: v.from, to: v.to };
         };
         const start = edge(e.start), end = edge(e.end);
-        if (!start && !end) throw new Error('调时间至少要改起点或终点');
-        if ((start?.to ?? start?.from ?? -Infinity) >= (end?.to ?? Infinity)) throw new Error('起点要在终点之前');
+        if (!start && !end) throw new Error(msg('edit.edges'));
+        if ((start?.to ?? start?.from ?? -Infinity) >= (end?.to ?? Infinity)) throw new Error(msg('edit.order'));
         return base({ track: id(e.track), id: id(e.id), ...(start && { start }), ...(end && { end }) });
     }
     if (e.type === 'gap') {
-        if (!Number.isFinite(e.delta) || e.delta === 0 || Math.abs(e.delta) > 10) throw new Error('停顿的变化量 delta 应在 ±10 秒内且不为 0');
+        if (!Number.isFinite(e.delta) || e.delta === 0 || Math.abs(e.delta) > 10) throw new Error(msg('edit.gapRange'));
         return base({ after: id(e.after), delta: Math.round(e.delta * 1000) / 1000 });
     }
     if (e.type === 'gain') {
-        if (!['music', 'voice'].includes(e.track)) throw new Error('音量提案的 track 应为 music 或 voice');
-        if (!Number.isFinite(e.db) || e.db === 0 || Math.abs(e.db) > 24) throw new Error('音量变化 db 应在 ±24 dB 内且不为 0');
-        if (!(note.to > note.t)) throw new Error('音量提案要记在一段时间上（需要 to）');
+        if (!['music', 'voice'].includes(e.track)) throw new Error(msg('edit.gainTrack'));
+        if (!Number.isFinite(e.db) || e.db === 0 || Math.abs(e.db) > 24) throw new Error(msg('edit.gainRange'));
+        if (!(note.to > note.t)) throw new Error(msg('edit.interval'));
         return base({ track: e.track, db: Math.round(e.db * 10) / 10 });
     }
-    throw new Error('不认识的编辑提案类型：' + e.type);
+    throw new Error(msg('edit.unknown') + e.type);
 }
 
 function cleanNote(n, page, round, role) {
-    if (!n || !Number.isFinite(n.t) || n.t < 0 || typeof n.text !== 'string' || !n.text.trim()) throw new Error('意见需要成片秒数 t 和非空 text');
-    if (n.audio != null && typeof n.audio !== 'string') throw new Error('audio 应为字符串');
-    if (n.id != null && (typeof n.id !== 'string' || !n.id.trim())) throw new Error('id 应为非空字符串');
-    if (n.role != null && role != null && n.role !== role) throw new Error('意见角色与整批角色不一致');
+    if (!n || !Number.isFinite(n.t) || n.t < 0 || typeof n.text !== 'string' || !n.text.trim()) throw new Error(msg('notes.required'));
+    if (n.audio != null && typeof n.audio !== 'string') throw new Error(msg('notes.audio'));
+    if (n.id != null && (typeof n.id !== 'string' || !n.id.trim())) throw new Error(msg('notes.id'));
+    if (n.role != null && role != null && n.role !== role) throw new Error(msg('notes.role'));
     role = n.role ?? role;
-    if (role != null && (typeof role !== 'string' || !role.trim())) throw new Error('role 应为非空字符串');
+    if (role != null && (typeof role !== 'string' || !role.trim())) throw new Error(msg('notes.roleType'));
     role = role?.trim();
     const id = n.id ?? sha([page, round, role, n.t, n.text, n.audio]);
     return { id, page, round, t: n.t, text: n.text, ...(role && { role }), ...(n.audio && { audio: n.audio }), ...cleanAnchor(n), at: new Date().toISOString() };
 }
 
 export function applyNotes(root, { page, round, action, notes, role, id }) {
-    if (typeof page !== 'string' || !Number.isSafeInteger(round) || round < 0) throw new Error('需要明确的 page 和 round');
-    if (round !== currentRound(root, page)) throw conflict('此轮审片已结束，请核对版本');
+    if (typeof page !== 'string' || !Number.isSafeInteger(round) || round < 0) throw new Error(msg('notes.cut'));
+    if (round !== currentRound(root, page)) throw conflict(msg('notes.ended'));
     migrateNotes(root);
     role = role?.trim() || undefined;
     const file = reviewerFile(root, page, round, role);
     const all = role ? (fs.existsSync(file) ? readBatch(file) : []) : readLegacy(file);
     const byId = new Map(all.map(n => [n.id, n]));
     if (action === 'append') {
-        if (!Array.isArray(notes)) throw new Error('notes 应为数组');
+        if (!Array.isArray(notes)) throw new Error(msg('notes.batch'));
         for (const n of notes) {
-            if ((n?.page != null && n.page !== page) || (n?.round != null && n.round !== round)) throw new Error('意见剪辑或轮次不一致');
-            if (n?.role != null && n.role !== role) throw new Error('一份意见文件只能使用一个角色');
+            if ((n?.page != null && n.page !== page) || (n?.round != null && n.round !== round)) throw new Error(msg('notes.mismatch'));
+            if (n?.role != null && n.role !== role) throw new Error(msg('notes.singleRole'));
             const note = cleanNote(n, page, round, role);
             const old = byId.get(note.id);
             const anchors = x => JSON.stringify([x.to ?? null, x.ctx ?? null, x.region ?? null, x.edit ?? null]);
-            if (old && (['page', 'round', 'role', 't', 'text', 'audio'].some(k => old[k] !== note[k]) || anchors(old) !== anchors(note))) throw conflict('意见 ID 已用于其他内容：' + note.id);
+            if (old && (['page', 'round', 'role', 't', 'text', 'audio'].some(k => old[k] !== note[k]) || anchors(old) !== anchors(note))) throw conflict(msg('notes.used') + note.id);
             if (!old) byId.set(note.id, note);
         }
     } else if (action === 'delete') {
-        if (typeof id !== 'string' || !id) throw new Error('删除意见需要 id');
+        if (typeof id !== 'string' || !id) throw new Error(msg('notes.deleteId'));
         const old = byId.get(id);
-        if (old && (old.page !== page || old.round !== round)) throw conflict('意见不属于此轮');
+        if (old && (old.page !== page || old.round !== round)) throw conflict(msg('notes.wrongRound'));
         byId.delete(id);
-    } else throw conflict('请刷新审片页以使用逐条保存');
+    } else throw conflict(msg('notes.refresh'));
     const creating = !fs.existsSync(file);
     if (byId.size !== all.length || (action === 'append' && creating)) {
         if (role) writeBatch(file, page, round, role, [...byId.values()]);

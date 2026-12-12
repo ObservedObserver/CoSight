@@ -1,3 +1,4 @@
+import { msg, UI_FILES } from './lib/i18n.mjs';
 /**
  * vk review [--audio out/mix.wav] [--t 12]   write vk-review.html into the project and print its URL
  * vk notes [--clear]                         the notes the user saved on the review page (--clear archives them)
@@ -23,8 +24,6 @@ import { pruneDiffs, startDiff } from './lib/diff-job.mjs';
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-const UI_FILES = ['vk-review.html', 'vk-review-inspector.js', 'vk-review-inspector.css', 'vk-review-mix.js', 'vk-review-record.js', 'vk-review-pick.js', 'vk-review-compare.js'];
-
 function copyReviewTemplates(dir) {
     for (const file of UI_FILES) fs.copyFileSync(path.join(KIT, 'templates', file), path.join(dir, file));
 }
@@ -33,7 +32,7 @@ export async function review(args) {
     const cfg = loadConfig(args);
     if (args['refresh-ui']) {
         copyReviewTemplates(cfg.dir);
-        return console.log('审片界面已更新：' + shown(path.join(cfg.dir, 'vk-review.html')));
+        return console.log(msg('cli.refresh') + shown(path.join(cfg.dir, 'vk-review.html')));
     }
     const base = new URL(cfg.url);
     const get = async (p, method = 'GET') => {
@@ -47,6 +46,7 @@ export async function review(args) {
     const hosted = await get('/__vk/review', 'HEAD');
     if (hosted) verifyProject(cfg, hosted.headers.get(PROJECT_HEADER), hasPluginConfigured(cfg.dir) || hosted.headers.has('x-vk-review'));
     const q = new URLSearchParams({ page: new URLSearchParams(cfg.query).toString() });
+    if (args.lang) q.set('lang', args.lang);
     if (hosted?.headers.has(PROJECT_HEADER) || hasPluginConfigured(cfg.dir)) q.set('vkProject', projectId(cfg.dir));
     const pagePath = base.pathname.replace(/\/?$/, '/');
     if (pagePath !== '/') q.set('path', pagePath);
@@ -62,7 +62,7 @@ export async function review(args) {
         audioPath = abs;
         const rel = path.relative(cfg.dir, abs);
         const enc = (p) => p.split(path.sep).map(encodeURIComponent).join('/');
-        if (rel.startsWith('..')) console.error(`warning: ${abs} is outside the project; the dev server may refuse to serve it (the review page will show an audio error and pause)`);
+        if (rel.startsWith('..')) console.error(msg('cli.externalAudio', abs));
         q.set('audio', rel.startsWith('..') ? `/@fs${enc(abs)}` : `/${enc(rel)}`);
     }
     q.set('details', await buildReviewData(cfg, audioPath, { script: args.script ? String(args.script) : null }));
@@ -83,7 +83,7 @@ export async function review(args) {
                 pruneDiffs(cfg);
             }
         } catch (e) {
-            console.error(frozen ? 'note: 清理旧检查点与对比时出错：' + e.message : 'note: 这一轮没有留下检查点（' + e.message + '），下一轮无法和它对比');
+            console.error(frozen ? msg('cli.cleanup') + e.message : msg('cli.noCheckpoint', e.message));
         }
     }
     if (args.blind) q.set('view', 'film');
@@ -105,7 +105,7 @@ export async function review(args) {
         if (!useHosted) copyReviewTemplates(cfg.dir);
         console.log(`${base.origin}${useHosted ? '/__vk/review' : '/vk-review.html'}?${q}`);
         const name = launchName(cfg.dir, base.port);
-        console.log(`note: nothing answers at ${base.origin}: start the dev server first (vk dev --detach${name ? `, or the editor's preview "${name}"` : ''}), and keep it running while the user reviews`);
+        console.log(msg('cli.server', base.origin, name ? msg('cli.preview', name) : ''));
         return;
     }
     // Server answered, but without the hosted UI header (either an older plugin before restart, or no plugin at all).
@@ -113,7 +113,7 @@ export async function review(args) {
     console.log(`${base.origin}/vk-review.html?${q}`);
     if (!args.blind) {
         const r = await get('/__vk/notes');
-        if (!r || !/json/.test(r.headers.get('content-type') || '')) console.log('note: notes written on the page stay in the browser here; add the kit\'s Vite plugin to the project to read them with `vk notes` (README.md, Use an existing project)');
+        if (!r || !/json/.test(r.headers.get('content-type') || '')) console.log(msg('cli.local'));
     }
 }
 
@@ -130,17 +130,17 @@ function launchName(dir, port) {
 export async function notes(args) {
     const cfg = loadConfig(args);
     if (args.import) {
-        if (args.clear) throw new Error('--import 与 --clear 不能同时使用');
+        if (args.clear) throw new Error(msg('cli.importClear'));
         const batch = JSON.parse(fs.readFileSync(args.import, 'utf8'));
-        if (typeof batch.role !== 'string' || !batch.role.trim()) throw new Error('agent 意见需要 role');
+        if (typeof batch.role !== 'string' || !batch.role.trim()) throw new Error(msg('cli.role'));
         const result = await withReviewLock(cfg.dir, () => applyNotes(cfg.dir, { ...batch, action: 'append' }));
-        return console.log('R' + batch.round + ' · ' + batch.role + ' · 新增 ' + result.changed + ' 条 · ' + shown(reviewerFile(cfg.dir, batch.page, batch.round, batch.role.trim())));
+        return console.log('R' + batch.round + ' · ' + batch.role + msg('cli.added') + result.changed + msg('cli.notes') + shown(reviewerFile(cfg.dir, batch.page, batch.round, batch.role.trim())));
     }
     if (args.resolve) {
-        if (!args.as) throw new Error('--resolve 需要 --as ' + Object.keys(STATUSES).join('|'));
+        if (!args.as) throw new Error(msg('cli.resolve') + Object.keys(STATUSES).join('|'));
         const page = new URLSearchParams(cfg.query).toString();
         const { note, resolution } = await withReviewLock(cfg.dir, () => resolveNote(cfg.dir, page, String(args.resolve), { status: String(args.as), reply: args.reply ? String(args.reply) : '', by: args.by ? String(args.by) : 'agent' }));
-        return console.log(`${note.id.slice(0, 8)} · R${note.round ?? 0} ${tc(note.t)} → ${resolution ? STATUSES[resolution.status] + (resolution.reply ? ' · ' + resolution.reply : '') : '未处理'}`);
+        return console.log(`${note.id.slice(0, 8)} · R${note.round ?? 0} ${tc(note.t)} → ${resolution ? STATUSES[resolution.status] + (resolution.reply ? ' · ' + resolution.reply : '') : msg('status.pending')}`);
     }
     if (args.clear) return withReviewLock(cfg.dir, () => listNotes(cfg, args));
     return listNotes(cfg, args);
@@ -148,16 +148,16 @@ export async function notes(args) {
 
 /** One line saying where a note points: the shot and voice line under it, a chosen clip, a box on the picture. */
 export function anchorLine(n) {
-    const parts = [], c = n.ctx || {}, quote = (s, max = 40) => '「' + (s.length > max ? s.slice(0, max) + '…' : s) + '」';
-    const kinds = { shot: '镜头', voice: '配音', chapter: '章节', text: '文字层', marker: '配乐编排' };
+    const parts = [], c = n.ctx || {}, quote = (s, max = 40) => msg('label.quote', s.length > max ? s.slice(0, max) + '…' : s);
+    const kinds = { shot: msg('track.shot'), voice: msg('track.voice'), chapter: msg('track.chapter'), text: msg('track.text'), marker: msg('track.arrangement') };
     const same = x => c.target && x && c.target.id === x.id;
-    if (c.target) parts.push(`指定${kinds[c.target.kind] || '片段'} ${c.target.id || ''}${c.target.label && c.target.label !== c.target.id ? ' ' + quote(c.target.label) : ''}${c.target.source ? ' (' + c.target.source + ')' : ''}`.trim());
-    if (c.shot && !same(c.shot)) parts.push(`镜头 ${c.shot.id}${c.shot.source ? ' (' + c.shot.source + ')' : ''}`);
-    if (c.voice && !same(c.voice)) parts.push(`配音 ${c.voice.id}${c.voice.text ? ' ' + quote(c.voice.text) : ''}`);
-    if (c.chapter) parts.push('章节 ' + quote(c.chapter));
+    if (c.target) parts.push(msg('anchor.target', kinds[c.target.kind] || msg('clip'), c.target.id || '', c.target.label && c.target.label !== c.target.id ? ' ' + quote(c.target.label) : '', c.target.source ? ' (' + c.target.source + ')' : '').trim());
+    if (c.shot && !same(c.shot)) parts.push(msg('anchor.shot', c.shot.id, c.shot.source ? ' (' + c.shot.source + ')' : ''));
+    if (c.voice && !same(c.voice)) parts.push(msg('anchor.voice', c.voice.id, c.voice.text ? ' ' + quote(c.voice.text) : ''));
+    if (c.chapter) parts.push(msg('anchor.chapter') + quote(c.chapter));
     if (n.region) {
         const r = n.region, pct = v => Math.round(v * 100);
-        parts.push(`画面区域 x ${pct(r.x)}–${pct(r.x + r.w)}% y ${pct(r.y)}–${pct(r.y + r.h)}%${r.el?.text ? ' ' + quote(r.el.text) : ''}${r.el?.comp ? ' <' + r.el.comp + '>' : ''}`);
+        parts.push(msg('anchor.region', pct(r.x), pct(r.x + r.w), pct(r.y), pct(r.y + r.h), r.el?.text ? ' ' + quote(r.el.text) : '', r.el?.comp ? ' <' + r.el.comp + '>' : ''));
     }
     return parts.join(' · ');
 }
@@ -165,16 +165,16 @@ export function anchorLine(n) {
 /** The proposed change a note carries, spelled out for whoever applies it. */
 export function editLine(n) {
     const e = n.edit; if (!e) return '';
-    const kinds = { shots: '镜头', voice: '配音', chapters: '章节', subs: '字幕', headlines: '标题', annotations: '注释', music: '配乐' };
+    const kinds = { shots: msg('track.shot'), voice: msg('track.voice'), chapters: msg('track.chapter'), subs: msg('track.subs'), headlines: msg('track.headlines'), annotations: msg('track.annotations'), music: msg('track.music') };
     const what = `${kinds[e.track] || e.track || ''} ${e.id || ''}`.trim();
     const signed = (v, unit) => (v > 0 ? '+' : '−') + Math.abs(v) + ' ' + unit;
     const file = e.source ? ` (${e.source})` : '';
-    if (e.type === 'text') return `编辑提案 · 改文字 · ${what}${file}：「${e.from}」→「${e.to}」`;
-    if (e.type === 'timing') return `编辑提案 · 调时间 · ${what}${file}：` + [['起点', e.start], ['终点', e.end]].filter(([, v]) => v)
-        .map(([name, v]) => `${name} ${tc(v.from)} → ${tc(v.to)}（${signed(Math.round((v.to - v.from) * 1000) / 1000, '秒')}）`).join('，');
-    if (e.type === 'gap') return `编辑提案 · 停顿 · 配音 ${e.after} 之后 ${signed(e.delta, '秒')}`;
-    if (e.type === 'gain') return `编辑提案 · 音量 · ${kinds[e.track] || e.track} 在 ${tc(n.t)}–${tc(n.to)} ${signed(e.db, 'dB')}`;
-    return '编辑提案 · ' + JSON.stringify(e);
+    if (e.type === 'text') return msg('proposal.text', what, file, e.from, e.to);
+    if (e.type === 'timing') return msg('proposal.timing', what, file) + [[msg('edit.start'), e.start], [msg('edit.end'), e.end]].filter(([, v]) => v)
+        .map(([name, v]) => `${name} ${tc(v.from)} → ${tc(v.to)}（${signed(Math.round((v.to - v.from) * 1000) / 1000, msg('unit.seconds'))}）`).join('，');
+    if (e.type === 'gap') return msg('proposal.gap', e.after, signed(e.delta, msg('unit.seconds')));
+    if (e.type === 'gain') return msg('proposal.gain', kinds[e.track] || e.track, tc(n.t), tc(n.to), signed(e.db, 'dB'));
+    return msg('proposal.json') + JSON.stringify(e);
 }
 
 function listNotes(cfg, args) {
@@ -184,16 +184,16 @@ function listNotes(cfg, args) {
     if (!all.length) {
         if (args.json) return console.log('[]');
         const page = new URLSearchParams(cfg.query).toString();
-        return console.log(`review notes: none saved · 当前 R${current(page)}${stored.length ? ' · 历史意见请用 vk notes --history 查看' : ''}`);
+        return console.log(msg('cli.noNotes', current(page), stored.length ? msg('cli.history') : ''));
     }
     const pages = [...new Set(all.map((n) => n.page))];
     const lines = [];
     for (const p of pages) {
-        lines.push(`[${p || 'default cut'} · 当前 R${current(p)}]`);
+        lines.push(msg('cli.round', p || msg('cli.defaultCut'), current(p)));
         const status = readStatus(cfg.dir, p);
         for (const n of all.filter((x) => x.page === p).sort((a, b) => a.t - b.t)) {
             const done = status[n.id];
-            lines.push(`[R${n.round ?? 0}] ${tc(n.t)}${n.to ? '–' + tc(n.to) : ''}  ${n.text.replace(/\s*\n\s*/g, ' / ')}  [${n.role || '我'}]  #${n.id.slice(0, 8)}${done ? '  → ' + STATUSES[done.status] + (done.reply ? '：' + done.reply : '') : ''}`);
+            lines.push(`[R${n.round ?? 0}] ${tc(n.t)}${n.to ? '–' + tc(n.to) : ''}  ${n.text.replace(/\s*\n\s*/g, ' / ')}  [${n.role || msg('notes.me')}]  #${n.id.slice(0, 8)}${done ? '  → ' + STATUSES[done.status] + (done.reply ? msg('label.separator') + done.reply : '') : ''}`);
             const where = anchorLine(n);
             if (where) lines.push('       ' + where);
             if (n.edit) lines.push('       ' + editLine(n));
@@ -201,10 +201,10 @@ function listNotes(cfg, args) {
     }
     if (args.json) return console.log(JSON.stringify(all.map(n => ({ ...n, ...(readStatus(cfg.dir, n.page)[n.id] && { resolution: readStatus(cfg.dir, n.page)[n.id] }) })), null, 1));
     const open = all.filter(n => !readStatus(cfg.dir, n.page)[n.id]).length;
-    console.log(`review notes: ${all.length}${pages.length === 1 && pages[0] ? ` (${pages[0]})` : ''}, 成片时间、意见及审片人；# 后是意见 id${open ? `；${open} 条还没答复（改完后逐条 vk notes --resolve <id> --as done|declined|question [--reply "…"]）` : '；都已答复'}\n${lines.join('\n')}`);
+    console.log(msg('cli.notesHeader', all.length, pages.length === 1 && pages[0] ? ` (${pages[0]})` : '', open ? msg('cli.open', open) : msg('cli.answered'), lines.join('\n')));
     if (args.clear) {
         for (const page of pages) startRound(cfg.dir, page, null, true);
-        console.log('archived to the previous review rounds; the page starts empty again');
+        console.log(msg('cli.archived'));
     }
 }
 
@@ -215,21 +215,21 @@ function listNotes(cfg, args) {
 export async function takes(args) {
     const cfg = loadConfig(args);
     const page = new URLSearchParams(cfg.query).toString();
-    const status = t => (t.decision ? `agent:${t.decision.status}` : { new: '新录', keep: '留用', discarded: '已删除' }[t.status] || t.status);
+    const status = t => (t.decision ? `agent:${t.decision.status}` : { new: msg('record.new'), keep: msg('take.keep'), discarded: msg('take.deleted') }[t.status] || t.status);
     if (args.decide) {
-        if (!args.as) throw new Error('--decide 需要 --as merged|rejected|pending');
+        if (!args.as) throw new Error(msg('cli.decide'));
         const take = await withReviewLock(cfg.dir, () => decideTake(cfg.dir, page, String(args.decide), { status: String(args.as), note: args.note ? String(args.note) : '', by: args.by ? String(args.by) : 'agent' }));
         return console.log(`${take.id} → ${take.decision.status}${take.decision.note ? ' · ' + take.decision.note : ''}`);
     }
     if (args.purge) {
         const n = await withReviewLock(cfg.dir, () => purgeDiscarded(cfg.dir, page));
-        return console.log(`purged ${n} discarded take${n === 1 ? '' : 's'} (files deleted)`);
+        return console.log(msg('cli.purged', n));
     }
     const index = readTakes(cfg.dir, page);
     if (args.place) {
         // A film-clock track: silence everywhere except the chosen takes, each at its own start (later ids win on overlap).
         const ids = String(args.place).split(',').map(s => s.trim()).filter(Boolean);
-        const chosen = ids.map(id => index.takes.find(t => t.id === id || t.id.endsWith(id)) || (() => { throw new Error('找不到录音：' + id); })());
+        const chosen = ids.map(id => index.takes.find(t => t.id === id || t.id.endsWith(id)) || (() => { throw new Error(msg('cli.noTake') + id); })());
         const out = path.resolve(String(args.out || path.join('out', 'voice-takes.wav')));
         fs.mkdirSync(path.dirname(out), { recursive: true });
         const { ffmpeg } = deps(cfg.dir);
@@ -239,25 +239,25 @@ export async function takes(args) {
             ';' + chosen.map((_, i) => `[a${i}]`).join('') + `amix=inputs=${chosen.length}:normalize=0:dropout_transition=0[m]`;
         const { execFileSync } = await import('node:child_process');
         execFileSync(ffmpeg, ['-y', '-v', 'error', ...inputs, '-filter_complex', filter, '-map', '[m]', '-ac', '1', '-c:a', 'pcm_s24le', out]);
-        return console.log(`placed ${chosen.length} take${chosen.length === 1 ? '' : 's'} on the film clock → ${shown(out)} (silence elsewhere; overlapping takes are summed, so pick one per range)`);
+        return console.log(msg('cli.placed', chosen.length, shown(out)));
     }
     const rows = (args.all ? index.takes : index.takes.filter(t => t.status !== 'discarded')).sort((a, b) => a.start - b.start);
     if (!rows.length) {
         const others = readAllTakes(cfg.dir).filter(x => x.page !== page && x.takes.length);
-        return console.log(`voice takes: none for ${page || 'default cut'}${others.length ? ' · other cuts have takes: ' + others.map(x => x.page).join(', ') : ''}`);
+        return console.log(msg('cli.noTakes', page || msg('cli.defaultCut'), others.length ? msg('cli.otherCuts') + others.map(x => x.page).join(', ') : ''));
     }
     const lines = rows.map(t => {
         const said = (t.lines || []).map(l => l.text).join(' ');
-        return `${t.id}  ${tc(t.start)}–${tc(t.end)}  ${t.duration.toFixed(1)}s  [${status(t)}]  ${said ? said.slice(0, 60) + (said.length > 60 ? '…' : '') : '(无对应稿)'}`;
+        return `${t.id}  ${tc(t.start)}–${tc(t.end)}  ${t.duration.toFixed(1)}s  [${status(t)}]  ${said ? said.slice(0, 60) + (said.length > 60 ? '…' : '') : msg('cli.noLines')}`;
     });
-    console.log(`voice takes: ${rows.length} (${page}), 成片时间 · 状态 · 覆盖的口播稿 · index ${shown(path.join(takesDir(cfg.dir, page), 'takes.json'))}\n${lines.join('\n')}`);
+    console.log(msg('cli.takes', rows.length, page, shown(path.join(takesDir(cfg.dir, page), 'takes.json')), lines.join('\n')));
 }
 
 export async function bench(args) {
     const cfg = loadConfig(args);
     const { chromium } = deps(cfg.dir);
     const others = otherRenders(cfg);
-    if (others.length) console.log(`note: other renders are running, so these numbers will be low:\n  ${others.join('\n  ')}`);
+    if (others.length) console.log(msg('bench.busy', others.join('\n  ')));
     const browser = await launch(chromium);
     try {
         const { info, srcFps } = await probeClock(browser, cfg, { outFps: cfg.fps ?? null });
@@ -303,15 +303,15 @@ export async function bench(args) {
         const best = Math.max(...Object.values(rates));
         const rec = [1, 3, 5].find((k) => rates[k] >= 0.85 * best);
         console.log(
-            `bench at ${t.toFixed(1)}s, ${info.size.join('x')}: step ${(timing.step / n).toFixed(1)} ms + capture ${(timing.cap / n).toFixed(1)} ms per frame · ` +
-                `pages 1/3/5 → ${[1, 3, 5].map((k) => rates[k].toFixed(1)).join(' / ')} fps total (no encoding) · WebGL covers ${Math.round(info.glCoverage * 100)}% → workers ${rec}`
+            msg('bench.time', t.toFixed(1), info.size.join('x'), (timing.step / n).toFixed(1), (timing.cap / n).toFixed(1)) +
+                msg('bench.result', [1, 3, 5].map((k) => rates[k].toFixed(1)).join(' / '), Math.round(info.glCoverage * 100), rec)
         );
         if (args.save) {
             const file = path.join(cfg.dir, 'video-kit.json');
             const own = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
             own.workers = rec;
             fs.writeFileSync(file, `${JSON.stringify(own, null, 2)}\n`);
-            console.log(`saved workers=${rec} to ${shown(file)}`);
+            console.log(msg('bench.saved', rec, shown(file)));
         }
     } finally {
         await browser.close();

@@ -1,3 +1,4 @@
+import { msg } from './vk-review-i18n.mjs';
 // Keep all marks on the review page. Only hit-testing uses the film's native coordinate system.
 const css = `
 .vkp-overlay { position: absolute; inset: 0; z-index: 11; cursor: crosshair; touch-action: none; user-select: none; outline: none; }
@@ -79,7 +80,7 @@ export function mountPicker({ box, frame, director }) {
         const previous = doc.activeElement;
         const overlay = layer(box, 'vkp-overlay'), preview = layer(overlay, 'vkp-outline');
         preview.hidden = true;
-        layer(overlay, 'vkp-hint').textContent = '拖一个框，或点一个元素 · Esc 取消';
+        layer(overlay, 'vkp-hint').textContent = msg('pick.hint');
         overlay.tabIndex = -1; overlay.focus({ preventScroll: true }); // Esc also works after entering from the iframe.
         let origin, pointer, dragging = false;
         function finish(region) {

@@ -12,6 +12,7 @@
  * 2 × preroll after the previous one reloads the page instead of stepping through the gap. Pages whose frames are
  * pure functions of time (preroll 0) jump straight to t.
  */
+import { msg } from './lib/i18n.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { capture, deps, fmtS, launch, loadConfig, openPage, pageUrl, parseTime, parseTimes, pickWorkers, probeClock, shown, step, tc } from './lib/core.mjs';
@@ -51,15 +52,15 @@ function cursor(browser, cfg, clock, scale) {
 function frameAt(t, clock) {
     const f = Math.round(t * clock.outFps);
     const last = clock.info.total - 1;
-    if (f > last) console.error(`warning: ${t}s is past the end of the film (${(clock.info.total / clock.outFps).toFixed(2)} s); using the last frame`);
+    if (f > last) console.error(msg('stills.end', t, (clock.info.total / clock.outFps).toFixed(2)));
     return Math.min(Math.max(0, f), last);
 }
 
 export async function stills(args) {
     const cfg = loadConfig(args);
     const { chromium } = deps(cfg.dir);
-    const times = parseTimes(args._[0] ?? args.t ?? '', 'still time').sort((a, b) => a - b);
-    if (!times.length) throw new Error('usage: vk stills 1.2,4.5,1:30');
+    const times = parseTimes(args._[0] ?? args.t ?? '', msg('stills.time')).sort((a, b) => a - b);
+    if (!times.length) throw new Error(msg('stills.usage'));
     const t0 = Date.now();
     const browser = await launch(chromium);
     try {
@@ -96,7 +97,7 @@ export async function stills(args) {
             ...lay,
             perSheet: 12,
         });
-        console.log(`stills: ${shots.length} at ${info.size.join('x')} in ${fmtS((Date.now() - t0) / 1000)} → ${sheets.length > 1 ? `${sheets.length} sheets ` : 'sheet '}${sheets.map((f) => shown(f)).join(', ')}  (frames in ${shown(dir)}/)`);
+        console.log(msg('stills.result', shots.length, info.size.join('x'), fmtS((Date.now() - t0) / 1000), sheets.length > 1 ? msg('stills.sheets', sheets.length) : msg('stills.sheet'), sheets.map((f) => shown(f)).join(', '), shown(dir)));
     } finally {
         await browser.close();
     }
@@ -115,7 +116,7 @@ export async function probe(args) {
             // indirect eval: global scope; a returned promise is awaited by playwright
             const v = await p.page.evaluate((src) => (0, eval)(src), String(args.js));
             const s = JSON.stringify(v, null, 1) ?? 'undefined';
-            console.log(s.length > 4000 ? `${s.slice(0, 4000)}\n… (${s.length} chars)` : s);
+            console.log(s.length > 4000 ? msg('stills.truncate', s.slice(0, 4000), s.length) : s);
         }
         if (args.shot) {
             const file = path.resolve(cfg.dir, typeof args.shot === 'string' ? args.shot : path.join(cfg.out, `probe-${t.toFixed(3)}.png`));

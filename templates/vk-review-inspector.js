@@ -1,3 +1,4 @@
+import { msg, htmlText } from './vk-review-i18n.mjs';
 /** Timeline inspection and optional project-specific audio controls. */
 export function mountInspector(api) {
     const $ = id => document.getElementById(id);
@@ -5,15 +6,15 @@ export function mountInspector(api) {
     const side = $('side'), notesPane = node('div'); notesPane.id = 'notes-pane';
     for (const child of [...side.children]) notesPane.append(child);
     const tabs = node('div'); tabs.id = 'side-tabs'; tabs.setAttribute('role', 'tablist');
-    const inspectTab = node('button', '详情'), notesTab = node('button');
-    notesTab.innerHTML = '意见<em id="notes-count"></em>';
+    const inspectTab = node('button', msg('inspect.tab')), notesTab = node('button');
+    notesTab.innerHTML = `${htmlText('notes.tab')}<em id="notes-count"></em>`;
     inspectTab.id = 'inspect-tab'; notesTab.id = 'notes-tab';
     for (const b of [notesTab, inspectTab]) { b.setAttribute('role', 'tab'); tabs.append(b); }
     const pane = node('section'); pane.id = 'inspect-pane';
-    pane.innerHTML = '<div class="inspect-heading">此刻<span id="now-time"></span></div><div id="active-clips"></div>'
-        + '<div class="inspect-heading">选中片段</div><div id="selection-hint" class="detail-empty">点「此刻」里的一行或时间线上的片段，查看台词、时间和来源。</div><div id="clip-detail"></div>'
-        + '<details id="project-info"><summary>工程信息<span id="info-count"></span></summary><div id="project-title">视频组装</div><div id="mix-summary" class="inspect-caption"></div><div id="inspect-status" role="status"></div>'
-        + '<div class="inspect-heading">主要合成层 · 从上到下</div><ol id="layer-list"></ol><p id="layer-description" class="inspect-caption"></p></details>';
+    pane.innerHTML = `<div class="inspect-heading">${htmlText('inspect.now')}<span id="now-time"></span></div><div id="active-clips"></div>`
+        + `<div class="inspect-heading">${htmlText('inspect.selected')}</div><div id="selection-hint" class="detail-empty">${htmlText('inspect.select')}</div><div id="clip-detail"></div>`
+        + `<details id="project-info"><summary>${htmlText('inspect.project')}<span id="info-count"></span></summary><div id="project-title">${htmlText('inspect.assembly')}</div><div id="mix-summary" class="inspect-caption"></div><div id="inspect-status" role="status"></div>`
+        + `<div class="inspect-heading">${htmlText('inspect.layers')}</div><ol id="layer-list"></ol><p id="layer-description" class="inspect-caption"></p></details>`;
     side.append(tabs, pane, notesPane);
     $('notes-count').textContent = api.notes?.().length || '';
     // Side panes by name; other modules (the recorder) add theirs through the returned addTab.
@@ -28,28 +29,28 @@ export function mountInspector(api) {
     // M must still take the reviewer straight to a note, even with details open.
     addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M') && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) { tab('notes'); $('text').focus(); } });
 
-    const assembly = node('section'); assembly.id = 'assembly'; assembly.setAttribute('aria-label', '只读组装时间线');
+    const assembly = node('section'); assembly.id = 'assembly'; assembly.setAttribute('aria-label', msg('timeline.readOnly'));
     const zoomSteps = [1, 2, 4, 8, 16, 32, 64, 128, 256];
     assembly.innerHTML = `
       <div id="assembly-toolbar">
-        <button id="assembly-collapse" class="tbtn" aria-expanded="false"><span class="car">▴</span> 时间线</button>
+        <button id="assembly-collapse" class="tbtn" aria-expanded="false"><span class="car">▴</span> ${htmlText('timeline.title')}</button>
         <span id="assembly-summary"></span>
         <span id="assembly-note" hidden></span>
-        <div class="timeline-tools" role="group" aria-label="时间线缩放">
-          <button id="timeline-zoom-out" aria-label="缩小时间线" title="缩小时间线">−</button>
-          <select id="timeline-zoom" aria-label="时间线倍率">
+        <div class="timeline-tools" role="group" aria-label="${htmlText('timeline.zoom')}">
+          <button id="timeline-zoom-out" aria-label="${htmlText('timeline.out')}" title="${htmlText('timeline.out')}">−</button>
+          <select id="timeline-zoom" aria-label="${htmlText('timeline.scale')}">
             ${zoomSteps.map(scale => `<option value="${scale}">${scale}×</option>`).join('')}
           </select>
-          <button id="timeline-zoom-in" aria-label="放大时间线" title="放大时间线">＋</button>
-          <button id="timeline-fit" title="缩放以显示全片">全片</button>
+          <button id="timeline-zoom-in" aria-label="${htmlText('timeline.in')}" title="${htmlText('timeline.in')}">＋</button>
+          <button id="timeline-fit" title="${htmlText('timeline.fitHint')}">${htmlText('timeline.fit')}</button>
         </div>
         <span id="timeline-span"></span>
-        <input id="assembly-search" type="search" placeholder="搜索台词、镜头或录音" aria-label="搜索台词、镜头或录音">
+        <input id="assembly-search" type="search" placeholder="${htmlText('timeline.search')}" aria-label="${htmlText('timeline.search')}">
         <button id="thumbs-action" class="tbtn" hidden></button>
-        <button id="locate-playhead">回到播放头</button>
+        <button id="locate-playhead">${htmlText('timeline.locate')}</button>
       </div>
       <div id="search-results" aria-live="polite" hidden></div>
-      <div id="assembly-grid"><div id="lane-labels"></div><div id="timeline-scroll"><div id="timeline-space"><canvas id="assembly-canvas" tabindex="0" role="slider" aria-label="组装时间线，使用左右方向键逐帧定位" aria-valuemin="0"></canvas></div></div></div>
+      <div id="assembly-grid"><div id="lane-labels"></div><div id="timeline-scroll"><div id="timeline-space"><canvas id="assembly-canvas" tabindex="0" role="slider" aria-label="${htmlText('timeline.slider')}" aria-valuemin="0"></canvas></div></div></div>
 `;
     document.body.append(assembly);
     // The timeline is a drawer under the picture: closed by default so the picture gets the room; T toggles it.
@@ -88,6 +89,11 @@ export function mountInspector(api) {
     const fromX = x => Math.max(0, Math.min(limit(), (x + scroll.scrollLeft) / width * limit()));
     const clean = s => String(s ?? '').replace(/[{}]/g, '');
 
+    function audioWarnings(data, wired) {
+        if (!data?.warningMessages) return data?.warnings || [];
+        return data.warningMessages.filter(([key]) => !wired || key !== 'data.noProfile').map(args => msg(...args));
+    }
+
     function rebuild() {
         const d = api.director(); if (!d) return;
         const info = api.details();
@@ -95,7 +101,7 @@ export function mountInspector(api) {
         const factor = d.fps / api.fps();
         const sourceTime = t => (Number(t) + Number(d.lead || 0)) * factor;
         basic = !info?.tracks;
-        let sourceTracks = info?.tracks || [{ id: 'cuts', label: '切点区间', kind: 'shot', clips: [0, ...(d.cuts || [])].map((start, i, a) => ({ id: `cut-${i}`, label: `片段 ${i + 1}`, start, end: a[i + 1] ?? d.totalFrames / d.fps, kind: 'shot', context: '工程未提供镜头名称；此区间来自现有切点。' })) }];
+        let sourceTracks = info?.tracks || [{ id: 'cuts', label: msg('timeline.cuts'), kind: 'shot', clips: [0, ...(d.cuts || [])].map((start, i, a) => ({ id: `cut-${i}`, label: msg('timeline.clip', i + 1), start, end: a[i + 1] ?? d.totalFrames / d.fps, kind: 'shot', context: msg('timeline.unnamed') })) }];
         // A project that lists its voice segments in video-kit.json (review.profiles) keeps that lane; the page's own
         // voice lines are the fallback every film has.
         if (audioData?.tracks?.some(t => t.kind === 'voice')) sourceTracks = sourceTracks.filter(t => !(t.kind === 'voice' && t.auto));
@@ -108,39 +114,40 @@ export function mountInspector(api) {
         tracks = tracks.map(tr => ({ ...tr, clips: tr.clips.filter(c => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start).map(c => ({ ...c, trackId: tr.id, trackLabel: tr.label, key: `${tr.id}:${c.id}` })) }));
         flat = tracks.flatMap(tr => tr.clips);
         selected = selected ? flat.find(c => c.key === selected.key) || null : null;
-        $('project-title').textContent = info?.title || '视频组装';
-        if (info?.title) document.title = info.title + ' · CoSight 审片';
+        $('project-title').textContent = info?.title || msg('inspect.assembly');
+        if (info?.title) document.title = info.title + msg('review.suffix');
         const voiceCount = flat.filter(c => c.kind === 'voice').length;
         const shotCount = tracks.find(t => t.kind === 'shot')?.clips.length || 0;
         const mix = audioData?.mix;
-        $('mix-summary').textContent = `${shotCount} 个镜头区间 · ${voiceCount} 段配音 · ${api.tc(api.total())}${mix?.lufs != null ? ` · 原混音 ${mix.lufs} LUFS` : ''}`;
-        $('assembly-summary').textContent = `${shotCount} 个镜头${voiceCount ? ` · ${voiceCount} 段配音` : ''}${tracks.some(t => t.kind === 'music') ? ' · 配乐' : ''} · 按 T 展开`;
+        $('mix-summary').textContent = msg('inspect.summary', shotCount, voiceCount, api.tc(api.total()), mix?.lufs != null ? ' · ' + msg('mix.original') + ' ' + mix.lufs + ' LUFS' : '');
+        $('assembly-summary').textContent = msg('timeline.summary', shotCount, voiceCount ? msg('timeline.voice', voiceCount) : '', tracks.some(t => t.kind === 'music') ? ' · ' + msg('track.music') : '');
         // The "not wired" messages of the explicit route do not apply once the page's own modules filled the timeline.
         const wired = tracks.some(t => t.kind === 'voice');
-        const warnings = [...(audioData?.warnings || []).filter(w => !(wired && /尚未接入/.test(w))), wired ? '' : dataWarning, ...(stems?.warnings || []), ...(info?.problems || [])];
-        if (api.error()) warnings.push('画面组装详情加载失败；已显示基础切点。');
+        const warnings = [...audioWarnings(audioData, wired), wired ? '' : dataWarning, ...(stems?.warnings || []), ...(info?.problems || [])];
+        if (api.error()) warnings.push(msg('timeline.basic'));
         const auto = api.auto?.();
         const note = $('assembly-note');
         note.hidden = !basic;
         if (basic) {
-            note.textContent = '只有切点' + (auto?.reason ? ' · ' + auto.reason : auto ? '' : ' · 预览服务还没更新，重启后可显示镜头名');
-            note.title = '这条时间线只按切点分段。工程按约定导出 SHOTS / CHAPTERS / LINES（见 CoSight 的 SKILL.md）后，会自动显示镜头名、章节、配音和字幕。';
-            warnings.push('时间线只有切点：' + (auto?.reason || '预览服务启动时的 CoSight 插件还不支持自动读取，重启预览服务即可。'));
+            note.textContent = msg('timeline.onlyCuts') + (auto?.reason ? ' · ' + auto.reason : auto ? '' : msg('timeline.restart'));
+            note.title = msg('timeline.conventions');
+            warnings.push(msg('timeline.cutsReason') + (auto?.reason || msg('timeline.oldPlugin')));
         }
-        if (mix?.duration && Math.abs(mix.duration - api.total()) > .5) warnings.push('混音报告时长与画面相差超过 0.5 秒，请确认是否使用同一版本。');
+        if (mix?.duration && Math.abs(mix.duration - api.total()) > .5) warnings.push(msg('timeline.duration'));
         $('inspect-status').textContent = warnings.filter(Boolean).join('\n');
-        $('info-count').textContent = warnings.filter(Boolean).length ? warnings.filter(Boolean).length + ' 条提示' : '';
-        $('layer-description').textContent = info?.description || '仍可使用原有播放、逐帧定位和审片意见。';
+        $('info-count').textContent = warnings.filter(Boolean).length ? msg('inspect.notices', warnings.filter(Boolean).length) : '';
+        $('layer-description').textContent = info?.description || msg('inspect.fallback');
         $('layer-list').replaceChildren(...(info?.layers || []).map(l => { const li = node('li'); li.append(node('strong', l.label), node('small', l.source)); return li; }));
         layoutLanes();
-        $('lane-labels').replaceChildren(node('div', '成片时间', 'lane-ruler'), ...tracks.map((t, i) => {
-            const e = node('div', t.label, 'lane-label' + (heights[i] < 40 ? ' slim' : '')); e.style.height = heights[i] + 'px';
-            const count = t.kind === 'music' && t.clips.length === 1 ? (t.clips[0].label || '') : `${t.clips.length} ${t.kind === 'marker' ? '段编排' : t.kind === 'voice' ? '句' : t.kind === 'chapter' ? '章' : '个'}`;
+        $('lane-labels').replaceChildren(node('div', msg('timeline.clock'), 'lane-ruler'), ...tracks.map((t, i) => {
+            const e = node('div', t.label, 'lane-label' + (heights[i] < 40 ? ' slim' : '')); e.dataset.count = t.clips.length; e.style.height = heights[i] + 'px';
+            const count = t.kind === 'music' && t.clips.length === 1 ? (t.clips[0].label || '') : msg(
+                t.kind === 'marker' ? 'timeline.arrangements' : t.kind === 'voice' ? 'timeline.lines' : t.kind === 'chapter' ? 'timeline.chapters' : 'timeline.clips', t.clips.length);
             e.append(node('small', count)); e.title = t.label + ' · ' + count;
             const stem = t.kind === 'music' ? stems?.music : t.kind === 'voice' && t.auto ? stems?.voice : null;
             if (stem && Math.abs(factor - 1) < 1e-6 && api.auditionSource && api.audioSrc) {
                 const url = '/' + stem.file.split('/').map(encodeURIComponent).join('/');
-                const solo = node('button', '独听', 'solo'); solo.title = '只听这一条的原始素材（电平未经混音）；再点一次回到混音';
+                const solo = node('button', msg('timeline.solo'), 'solo'); solo.title = msg('timeline.soloHint');
                 solo.setAttribute('aria-pressed', String(soloUrl === url));
                 solo.onclick = () => { soloUrl = soloUrl === url ? '' : url; try { api.auditionSource(soloUrl || api.audioSrc); } catch {} rebuild(); };
                 e.append(solo);
@@ -170,13 +177,13 @@ export function mountInspector(api) {
             const peaks = stems.voice ? slicePeaks(stems.voice.wave, c.sourceStart + lead, c.sourceEnd + lead) : stems.mix ? slicePeaks(stems.mix.wave, c.start, c.end) : null;
             if (peaks) c.wave = { duration: c.end - c.start, peaks };
         }
-        if (voice && !stems.voice && stems.mix) voice.label += ' · 混音波形';
+        if (voice && !stems.voice && stems.mix) voice.label += msg('timeline.mixWave');
         if (stems.music && !tracks.some(t => t.kind === 'music')) {
             const end = Math.min(limit(), stems.music.wave.duration * factor);
             const name = stems.music.file.split('/').pop();
-            tracks.push({ id: 'music', label: '配乐', kind: 'music', clips: [{ id: 'music-bed', label: name, kind: 'music', start: 0, end, source: stems.music.file,
+            tracks.push({ id: 'music', label: msg('track.music'), kind: 'music', clips: [{ id: 'music-bed', label: name, kind: 'music', start: 0, end, source: stems.music.file,
                 wave: { duration: end, peaks: stems.music.wave.peaks },
-                context: '按文件名约定找到的配乐底轨；电平以混音为准。' + (stems.music.choices ? ' 同版本还有：' + stems.music.choices.filter(f => f !== stems.music.file).join('、') : '') }] });
+                context: msg('timeline.musicFile') + (stems.music.choices ? msg('timeline.otherChoices') + stems.music.choices.filter(f => f !== stems.music.file).join('、') : '') }] });
         }
     }
     async function loadStems() {
@@ -197,8 +204,8 @@ export function mountInspector(api) {
         const action = $('thumbs-action'), index = data.index;
         action.hidden = false;
         action.disabled = data.status === 'building';
-        action.textContent = data.status === 'building' ? '正在生成缩略图…' : !index ? '生成缩略图' : data.stale ? '缩略图是旧版 · 更新' : '';
-        action.title = '在镜头轨里每隔几秒放一张小画面。生成一次约半分钟，在后台进行。';
+        action.textContent = data.status === 'building' ? msg('thumbs.building') : !index ? msg('thumbs.build') : data.stale ? msg('thumbs.stale') : '';
+        action.title = msg('thumbs.hint');
         if (!action.textContent) action.hidden = true;
         clearTimeout(thumbsTimer);
         if (data.status === 'building') thumbsTimer = setTimeout(loadThumbs, 2500);
@@ -257,21 +264,21 @@ export function mountInspector(api) {
         panel.append(node('h3', `${c.trackLabel} · ${c.id}`));
         panel.append(node('div', c.text || c.label, 'clip-copy'));
         const pair = (label, value) => { if (value == null || value === '') return; const row = node('div', null, 'detail-pair'); row.append(node('span', label), node('span', value)); panel.append(row); };
-        pair('成片位置', `${api.tc(c.start)} – ${api.tc(c.end)}`);
-        pair('片段长度', `${(c.end - c.start).toFixed(3)} 秒`);
-        if (c.speechStart != null) pair('口播范围', `${api.tc(c.speechStart)} – ${api.tc(c.speechEnd)}`);
-        if (c.sourceStart != null) pair('源时间', `${api.tc(c.sourceStart)} – ${api.tc(c.sourceEnd)}`);
-        pair('录音来源', c.take); pair('接缝', c.seam ? '此片段更换了录音来源' : null);
-        pair('所在章节', c.chapter); pair('配音读法', c.say);
-        pair('素材 / 代码', c.source); pair('说明', c.context);
-        if (c.missingWave) pair('波形', '无法读取；此处按时间表显示');
-        const jump = node('button', '定位到片段起点'); jump.onclick = () => { api.seek(c.start); locate(c.start); }; panel.append(jump);
-        const fitClip = node('button', '放大到此片段');
+        pair(msg('clip.position'), `${api.tc(c.start)} – ${api.tc(c.end)}`);
+        pair(msg('clip.length'), msg('seconds', (c.end - c.start).toFixed(3)));
+        if (c.speechStart != null) pair(msg('clip.speech'), `${api.tc(c.speechStart)} – ${api.tc(c.speechEnd)}`);
+        if (c.sourceStart != null) pair(msg('clip.sourceTime'), `${api.tc(c.sourceStart)} – ${api.tc(c.sourceEnd)}`);
+        pair(msg('clip.take'), c.take); pair(msg('clip.seam'), c.seam ? msg('clip.changed') : null);
+        pair(msg('clip.chapter'), c.chapter); pair(msg('clip.say'), c.say);
+        pair(msg('clip.source'), c.source); pair(msg('clip.info'), c.context);
+        if (c.missingWave) pair(msg('clip.wave'), msg('clip.noWave'));
+        const jump = node('button', msg('clip.jump')); jump.onclick = () => { api.seek(c.start); locate(c.start); }; panel.append(jump);
+        const fitClip = node('button', msg('clip.zoom'));
         fitClip.onclick = () => zoomToClip(c);
         panel.append(fitClip);
         if (!['take', 'music'].includes(c.kind)) {
-            const noteIt = node('button', '对这个片段记意见'); noteIt.id = 'note-on-clip';
-            noteIt.title = '意见会带上这个片段的名字、时间范围和源文件';
+            const noteIt = node('button', msg('clip.note')); noteIt.id = 'note-on-clip';
+            noteIt.title = msg('clip.noteHint');
             noteIt.onclick = () => dispatchEvent(new CustomEvent('vk-note-target', { detail: { track: c.trackId, kind: c.kind, kindLabel: c.trackLabel, id: c.id, label: clean(c.text || c.label).slice(0, 60), source: c.source || '', start: c.start, end: c.end } }));
             panel.append(noteIt);
         }
@@ -286,49 +293,50 @@ export function mountInspector(api) {
             target: { track: c.trackId, kind: c.kind, kindLabel: c.trackLabel, id: c.id, label: clean(c.text || c.label).slice(0, 60), source: c.source || '', start: c.start, end: c.end } } }));
     }
     function editControls(panel, c) {
-        const box = node('div', null, 'edit-box'); box.append(node('div', '提出修改', 'edit-title'));
+        const box = node('div', null, 'edit-box'); box.append(node('div', msg('edit.title'), 'edit-title'));
         const row = (...children) => { const r = node('div', null, 'edit-row'); r.append(...children); box.append(r); return r; };
-        const sec = v => (v > 0 ? '+' : '−') + Math.abs(v).toFixed(2) + ' 秒';
+        const sec = v => (v > 0 ? '+' : '−') + Math.abs(v).toFixed(2) + msg('time.unit');
         const words = clean(c.text || c.label);
         if (['text', 'chapter', 'voice'].includes(c.kind) && words) {
-            const open = node('button', '改文字'), area = node('textarea'), send = node('button', '提交改动', 'primary');
-            area.value = words; area.hidden = send.hidden = true; area.rows = 3; area.setAttribute('aria-label', '新的文字');
+            const open = node('button', msg('edit.text')), area = node('textarea'), send = node('button', msg('edit.send'), 'primary');
+            area.value = words; area.hidden = send.hidden = true; area.rows = 3; area.setAttribute('aria-label', msg('edit.newText'));
             open.onclick = () => { area.hidden = send.hidden = false; open.hidden = true; area.focus(); area.select(); };
             area.addEventListener('keydown', e => e.stopPropagation());
             send.onclick = () => { const to = area.value.trim(); if (!to || to === words) { area.focus(); return; }
-                propose(c, { type: 'text', track: c.trackId, id: c.id, from: words, to, ...(c.source && { source: c.source }) }, `${c.trackLabel}改为「${to}」`); };
+                area.hidden = send.hidden = true; open.hidden = false;
+                propose(c, { type: 'text', track: c.trackId, id: c.id, from: words, to, ...(c.source && { source: c.source }) }, msg('edit.replace', c.trackLabel, to)); };
             row(open); box.append(area); row(send);
         }
         if (['shot', 'chapter', 'text'].includes(c.kind)) {
             const edge = (name, key, from) => {
-                const b = node('button', name + '改到播放头');
-                b.title = '先把播放头停在想要的那一帧，再点这里';
+                const b = node('button', name + msg('edit.toPlayhead'));
+                b.title = msg('edit.seek');
                 b.onclick = () => { const to = +api.current().toFixed(3);
-                    if (Math.abs(to - from) < .02 || (key === 'start' ? to >= c.end : to <= c.start)) { b.textContent = '播放头要停在新的' + name + '位置'; setTimeout(() => { b.textContent = name + '改到播放头'; }, 1800); return; }
-                    propose(c, { type: 'timing', track: c.trackId, id: c.id, [key]: { from, to }, ...(c.source && { source: c.source }) }, `${c.trackLabel} ${c.id} 的${name}改到 ${api.tc(to)}（${sec(to - from)}）`,
+                    if (Math.abs(to - from) < .02 || (key === 'start' ? to >= c.end : to <= c.start)) { b.textContent = msg('edit.moveFirst', name); setTimeout(() => { b.textContent = name + msg('edit.toPlayhead'); }, 1800); return; }
+                    propose(c, { type: 'timing', track: c.trackId, id: c.id, [key]: { from, to }, ...(c.source && { source: c.source }) }, msg('edit.moveTo', c.trackLabel, c.id, name, api.tc(to), sec(to - from)),
                         key === 'start' ? [to, c.end] : [c.start, to]); };
                 return b;
             };
-            row(edge('起点', 'start', c.start), edge('终点', 'end', c.end));
+            row(edge(msg('edit.start'), 'start', c.start), edge(msg('edit.end'), 'end', c.end));
         }
         if (c.kind === 'voice') {
-            const amount = node('input'); amount.type = 'number'; amount.step = '0.1'; amount.value = '0.3'; amount.min = '-5'; amount.max = '5'; amount.setAttribute('aria-label', '停顿变化的秒数');
+            const amount = node('input'); amount.type = 'number'; amount.step = '0.1'; amount.value = '0.3'; amount.min = '-5'; amount.max = '5'; amount.setAttribute('aria-label', msg('edit.delta'));
             amount.addEventListener('keydown', e => e.stopPropagation());
-            const send = node('button', '提交');
+            const send = node('button', msg('submit'));
             send.onclick = () => { const delta = Number(amount.value); if (!Number.isFinite(delta) || !delta) { amount.focus(); return; }
-                propose(c, { type: 'gap', after: c.id, delta }, `配音 ${c.id} 之后的停顿 ${sec(delta)}`); };
-            row(node('span', '这句之后的停顿'), amount, node('span', '秒'), send);
+                propose(c, { type: 'gap', after: c.id, delta }, msg('edit.pauseAfter', c.id, sec(delta))); };
+            row(node('span', msg('edit.pause')), amount, node('span', msg('unit.seconds')), send);
         }
         if (c.kind === 'music' || c.kind === 'voice') {
-            const marked = api.range?.(), track = c.kind === 'music' ? 'music' : 'voice', name = c.kind === 'music' ? '配乐' : '人声';
+            const marked = api.range?.(), track = c.kind === 'music' ? 'music' : 'voice', name = c.kind === 'music' ? msg('track.music') : msg('track.vocals');
             if (marked && marked.b > marked.a + .05) {
-                const pick = node('select'); pick.setAttribute('aria-label', name + '音量变化');
+                const pick = node('select'); pick.setAttribute('aria-label', name + msg('edit.volume'));
                 for (const db of [-9, -6, -3, 3, 6]) { const o = node('option', (db > 0 ? '+' : '−') + Math.abs(db) + ' dB'); o.value = db; pick.append(o); }
                 pick.value = '-3';
-                const send = node('button', '提交');
-                send.onclick = () => propose(c, { type: 'gain', track, db: Number(pick.value) }, `${api.tc(marked.a)}–${api.tc(marked.b)} 这一段${name} ${Number(pick.value) > 0 ? '+' : '−'}${Math.abs(pick.value)} dB`, [marked.a, marked.b]);
-                row(node('span', `标出的这一段${name}`), pick, send);
-            } else if (c.kind === 'music') row(node('span', '调某一段的音量：先用 I / O 标出这一段，再选中配乐', 'inspect-caption'));
+                const send = node('button', msg('submit'));
+                send.onclick = () => propose(c, { type: 'gain', track, db: Number(pick.value) }, msg('edit.volumeRange', api.tc(marked.a), api.tc(marked.b), name, Number(pick.value) > 0 ? '+' : '−', Math.abs(pick.value)), [marked.a, marked.b]);
+                row(node('span', msg('edit.marked', name)), pick, send);
+            } else if (c.kind === 'music') row(node('span', msg('edit.markFirst'), 'inspect-caption'));
         }
         if (box.children.length > 1) panel.append(box);
     }
@@ -346,8 +354,8 @@ export function mountInspector(api) {
             const b = node('button', clean(c.text || c.label).slice(0, 66)); b.append(node('small', `${api.tc(c.start)} · ${c.trackLabel} · ${c.id}`));
             b.onclick = () => { selectClip(c); closeSearch(); }; results.append(b);
         }
-        if (!hits.length) results.append(node('div', '没有匹配项', 'inspect-caption'));
-        if (hits.length > 25) results.append(node('div', `显示前 25 项，共 ${hits.length} 项`, 'inspect-caption'));
+        if (!hits.length) results.append(node('div', msg('search.empty'), 'inspect-caption'));
+        if (hits.length > 25) results.append(node('div', msg('search.first', hits.length), 'inspect-caption'));
     }
     const closeSearch = () => { $('search-results').hidden = true; };
     $('assembly-search').oninput = search;
@@ -368,7 +376,7 @@ export function mountInspector(api) {
         zoomSelect.value = String(zoom);
         $('timeline-zoom-out').disabled = zoom <= 1;
         $('timeline-zoom-in').disabled = zoom >= maxZoom;
-        $('timeline-span').textContent = '可见 ' + Number((limit() / zoom).toFixed(1)) + ' 秒';
+        $('timeline-span').textContent = msg('timeline.visible') + Number((limit() / zoom).toFixed(1)) + msg('time.unit');
     }
     let paintFrame = 0;
     function repaint() {
@@ -444,7 +452,7 @@ export function mountInspector(api) {
             b.append(node('i'), node('em', c.trackLabel), node('span', clean(c.text || c.label)));
             b.title = c.text || c.label; b.onclick = () => selectClip(c, false); return b;
         }));
-        if (!active.length) $('active-clips').append(node('div', '当前没有已登记的片段', 'inspect-caption'));
+        if (!active.length) $('active-clips').append(node('div', msg('clip.none'), 'inspect-caption'));
     }
 
     const waveScales = new WeakMap();
@@ -584,7 +592,7 @@ export function mountInspector(api) {
     canvas.addEventListener('mousemove', e => {
         const r = canvas.getBoundingClientRect(), t = fromX(e.clientX - r.left), row = rowAt(e.clientY - r.top);
         const c = tracks[row]?.clips.find(c => c.start <= t && c.end >= t);
-        canvas.title = c ? `${c.id} · ${api.tc(c.start)}–${api.tc(c.end)}\n${c.text || c.label}${c.take ? '\n录音：' + c.take : ''}` : api.tc(t);
+        canvas.title = c ? `${c.id} · ${api.tc(c.start)}–${api.tc(c.end)}\n${c.text || c.label}${c.take ? msg('clip.takeTip') + c.take : ''}` : api.tc(t);
     });
     function editorMatchesCut(editor) {
         if (!api.audioSrc || new URL(editor.originalUrl, location.href).href !== new URL(api.audioSrc, location.href).href) return false;
@@ -597,26 +605,41 @@ export function mountInspector(api) {
         return true;
     }
     async function loadAudio() {
-        if (!api.dataUrl) { dataWarning = '此链接未包含音频组装信息；重新运行 vk review 可生成。'; return; }
+        if (!api.dataUrl) { dataWarning = msg('inspect.noData'); return; }
         try {
             const u = new URL(/^(?:https?:|\/)/.test(api.dataUrl) ? api.dataUrl : '/' + api.dataUrl, location.href);
             if (u.origin !== location.origin) throw new Error('cross origin');
             const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status);
             const data = await r.json(); if (data.version !== 1 || data.clock !== 'film' || !Array.isArray(data.tracks)) throw new Error('schema');
+            // Only relabel CoSight-generated audio tracks, never the film's own tracks or lines.
+            for (const track of data.tracks) {
+                if (track.kind === 'voice' && 'speakerName' in track) {
+                    track.label = msg('track.voice') + ' · ' + (track.speakerName ?? msg('data.narrator'));
+                } else if (track.id === 'music') {
+                    track.label = msg('track.music');
+                    for (const clip of track.clips) if (clip.id === 'music-bed') clip.label = track.label;
+                } else if (track.id === 'music-edits') {
+                    track.label = msg('track.arrangement');
+                    for (const clip of track.clips) if (clip.bars) {
+                        clip.label = msg('data.bars', ...clip.bars);
+                        clip.text = msg('data.range');
+                    }
+                }
+            }
             audioData = data;
             const editor = data.mixEditor;
             if (editor && editorMatchesCut(editor)) {
                 const panel = node('section');
                 panel.id = 'mix-editor';
-                panel.setAttribute('aria-label', '分轨试听与音量');
+                panel.setAttribute('aria-label', msg('mix.title'));
                 $('mix-pop').append(panel);   // opened from the 混音 button in the control row
                 $('mix-wrap').hidden = false;
                 panel.addEventListener('mixstate', e => { $('mix-dot').hidden = !e.detail.changed; });
                 import('./vk-review-mix.js')
                     .then(({ mountMixEditor }) => mountMixEditor(panel, editor, api.auditionSource))
-                    .catch(() => { panel.textContent = '音量编辑器加载失败，请刷新审片页。'; });
+                    .catch(() => { panel.textContent = msg('mix.failed'); });
             }
-        } catch { dataWarning = '音频组装信息不可用，播放与审片意见仍可使用。'; }
+        } catch { dataWarning = msg('inspect.noAudio'); }
         if (api.director()) rebuild();
     }
     // Open until the reviewer closes it: the tracks are the first thing people look for, and a closed drawer hid them.
