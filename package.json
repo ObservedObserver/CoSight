@@ -1,6 +1,6 @@
 {
   "name": "cosight",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publishConfig": { "access": "public" },
   "homepage": "https://github.com/ObservedObserver/CoSight#readme",
   "bugs": "https://github.com/ObservedObserver/CoSight/issues",
