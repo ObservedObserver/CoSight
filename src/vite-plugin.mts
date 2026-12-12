@@ -51,7 +51,9 @@ for (const file of UI_FILES) {
 
 function jsonResponder(res: ServerResponse) {
     return (status: number, data: unknown) => {
-        res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        res.statusCode = status;
+        res.setHeader('content-type', 'application/json');
+        res.setHeader('cache-control', 'no-store');
         res.end(JSON.stringify(data));
     };
 }
