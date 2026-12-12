@@ -21,13 +21,25 @@ const duration = 4;
 let server, browser;
 
 async function vk(...args) {
-    const { stdout } = await run(process.execPath, [path.join(kit, 'scripts/vk.mjs'), ...args, '--project', project], { cwd: project });
+    const { stdout } = await run(process.execPath, [path.join(kit, 'scripts/vk.mjs'), ...args, '--project', project], { cwd: project, timeout: 120_000 });
     return stdout.trim();
 }
 
-async function makeToneFile(name, terms) {
+async function makeToneFile(name, terms, seconds = duration) {
     const expression = terms.map(hz => '0.08*sin(2*PI*' + hz + '*t)').join('+');
-    await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'aevalsrc=' + expression + ':s=48000:d=' + duration, '-ac', '2', path.join(project, name)]);
+    await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'aevalsrc=' + expression + ':s=48000:d=' + seconds, '-ac', '2', path.join(project, name)]);
+}
+
+// A padded or clipped soundtrack must leave every frame intact, including the last one.
+async function checkDuration(file, seconds) {
+    const decode = async (...args) => (await run(ffmpeg, ['-v', 'error', '-i', file, ...args, 'pipe:1'],
+        { encoding: 'buffer', maxBuffer: 1024 * 1024 })).stdout;
+    const frames = await decode('-an', '-vf', 'scale=1:1', '-pix_fmt', 'gray', '-f', 'rawvideo');
+    assert.equal(frames.length, seconds * 15, 'draft video frame count');
+    const samples = await decode('-vn', '-ac', '1', '-ar', String(sampleRate), '-f', 's16le');
+    // AAC packets can include padding at the beginning and end.
+    assert.ok(Math.abs(samples.length / 2 - seconds * sampleRate) <= 2048, 'audio length follows the picture');
+    return samples;
 }
 
 // A voice tone at 440 Hz and a music tone at 880 Hz let us measure gains independently after AAC encoding.
@@ -110,6 +122,16 @@ try {
     await vk('proxy', '--query', 'comp=other', '--audio', 'mix.wav', '--out', otherProxy);
     assert.ok(Math.abs(await relativeMusicDb(otherProxy)) < .3);
     console.log('ok  another cut with the same audio path keeps the original levels');
+    await makeToneFile('short.wav', [440], 1);
+    const padded = path.join(project, 'padded.mp4');
+    await vk('proxy', '--audio', 'short.wav', '--out', padded);
+    const pcm = await checkDuration(padded, duration);
+    assert.ok(pcm.subarray(0, sampleRate).some(byte => byte !== 0));
+    assert.ok(pcm.subarray(-sampleRate).every(byte => byte === 0), 'the tail is silent');
+    const clipped = path.join(project, 'clipped.mp4');
+    await vk('proxy', '--audio', 'mix.wav', '--from', '1', '--to', '2', '--out', clipped);
+    await checkDuration(clipped, 1);
+    console.log('ok  short audio is padded and longer audio is cut to the clip');
     const resetting = page.waitForResponse(res => res.request().method() === 'POST' && res.url().includes('/__vk/mix') && !new URL(res.url()).searchParams.has('preview'));
     await page.click('#mix-reset'); assert.equal((await resetting).status(), 200);
     const reset = await state();

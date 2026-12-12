@@ -46,6 +46,26 @@ try {
     await page.waitForFunction(() => document.querySelector('#notes-tab'));
     ok('notes are the default side panel', await page.locator('#notes-pane').isVisible() && !(await page.locator('#inspect-pane').isVisible()));
 
+    // Exercise the shipped processor with a synthetic signal and no microphone permissions.
+    const sample = await page.evaluate(async () => {
+        const ctx = new OfflineAudioContext(1, 8192, 48000);
+        await ctx.audioWorklet.addModule('./vk-review-worklet.js');
+        const recorder = new AudioWorkletNode(ctx, 'vk-recorder');
+        const source = new ConstantSourceNode(ctx, { offset: 0.25 });
+        source.connect(recorder).connect(ctx.destination);
+        source.start();
+        const chunk = new Promise((resolve, reject) => {
+            recorder.port.onmessage = ({ data }) => {
+                if (data.pcm) resolve([data.pcm.length, data.pcm[0]]);
+            };
+            setTimeout(() => reject(new Error('No PCM from the recorder')), 3000);
+        });
+        recorder.port.postMessage('start');
+        await ctx.startRendering();
+        return chunk;
+    });
+    assert.deepEqual(sample, [4096, 0.25]);
+
     // Writing pins the note to the frame on screen when writing started.
     await page.click('#play');
     await page.waitForTimeout(500);

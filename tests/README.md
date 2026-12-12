@@ -1,11 +1,18 @@
 # Test CoSight
 
+## Build from source
+
+Edit Node modules in `src/scripts/`, the plugin in `src/vite-plugin.mts` and browser modules in `src/templates/`. Shared interfaces live in `src/types/`. HTML and CSS stay in `templates/`.
+
+`npm ci` runs the TypeScript build. After edits, run `npm run build` before using `./vk` or running a test directly. The build writes the existing entry points in `scripts/`, `templates/` and `vite-plugin.mjs`, plus declarations under `.types/`. Both `npm test` and `npm pack` rebuild automatically. The JavaScript tests load the same modules consumers use.
+
 ## Run the suite
 
 Use a separate checkout. Several tests edit and restore the same four-shot, 12-second fixture and use port 4699. Run the installation test after the suite finishes.
 
 ```sh
 npm ci
+npm run typecheck
 node scripts/vk.mjs setup
 node scripts/vk.mjs doctor
 npm test
@@ -20,7 +27,7 @@ node tests/run.mjs i18n review-ui
 ```
 
 - `tests/fixture/node_modules` links to the checkout's `node_modules`. A workspace can link the checkout's dependencies to a shared installation. If the kit has no installation, rendering can use the film project's `playwright-core` and `ffmpeg-static`.
-- `scripts/lib/env.mjs` looks for Chromium in `PLAYWRIGHT_BROWSERS_PATH`, then the directory saved by `vk setup --browsers <directory>` in `~/.config/video-kit/config.json`, then Playwright's default location.
+- `src/scripts/lib/env.mts` looks for Chromium in `PLAYWRIGHT_BROWSERS_PATH`, then the directory saved by `vk setup --browsers <directory>` in `~/.config/video-kit/config.json`, then Playwright's default location.
 - The installation test needs network access and Chromium. It checks both a local link and an npm tarball, including TypeScript compilation, dependency selection and `vk doctor`.
 - The two `accept-*.mjs` scripts below run on real projects. The standard suite skips them.
 
@@ -28,6 +35,7 @@ node tests/run.mjs i18n review-ui
 
 | Test | What it checks |
 | --- | --- |
+| `contracts` | Checks CLI flags and errors, project defaults, public entry points, review assets and bounded concurrency. |
 | `init` | Creates a project, moves chapters to `src/toc.tsx`, applies workspace defaults, starts a detached server and checks the timeline. It verifies the draft export guard and renders a 12-second 1080p60 fixture from a snapshot after test approval. |
 | `project-routing` | Checks two projects, port conflicts, stale links, editor previews and loopback addresses. |
 | `deps` | Checks which segments each edit invalidates and compares incremental output with a full render frame by frame. |
@@ -46,7 +54,7 @@ node tests/run.mjs i18n review-ui
 
 The inspector also checks slow audio, play before `canplay`, pause while loading, HTML responses in place of audio, 404 responses, retry and silent cuts. When a link specifies audio, playback follows its clock. A failed load pauses playback and shows the URL and a retry action.
 
-For an explicit audio profile, `scripts/lib/review-data.mjs` matches the query and `--audio` against `review.profiles` and writes `vk-review-data-*.json`. Waveforms live in `.video-kit/review-waveforms/`. Run `vk review` after changing the mix, narration or templates. Keep the preview server alive.
+For an explicit audio profile, `src/scripts/lib/review-data.mts` matches the query and `--audio` against `review.profiles` and writes `vk-review-data-*.json`. Waveforms live in `.video-kit/review-waveforms/`. Run `vk review` after changing the mix, narration or templates. Keep the preview server alive.
 
 ```json
 {
@@ -100,6 +108,6 @@ Run `accept-diff.mjs` while other renders are idle. It scans the live page and a
 
 Run `node tests/run.mjs i18n review-ui` to check the catalogs, browser preferences, URL overrides, saved and local notes, playhead position and draft preservation. With `page=comp%3Dfilm%26lang%3Dzh`, an outer `lang=en` changes only the review interface. The tests also check English CLI help, errors and summaries in a Chinese environment.
 
-To add a language, copy `templates/vk-review-en.mjs` to `templates/vk-review-<code>.mjs`. Translate each entry and set `nativeName` to the language's own name. Preserve placeholders such as `{0}` and `{1}`, reordering them as needed. Plural entries must include `other`. The first argument selects the form through `Intl.PluralRules`.
+To add a language, copy `src/templates/vk-review-en.mts` to `src/templates/vk-review-<code>.mts`. Translate each entry and set `nativeName` to the language's own name. Preserve placeholders such as `{0}` and `{1}`, reordering them as needed. Plural entries must include `other`. The first argument selects the form through `Intl.PluralRules`.
 
-Import the catalog in `templates/vk-review-i18n.mjs` and add it to `catalogs`. The menu, Vite routes and standalone file list use that registry. Preserve project titles, tracks, dialogue and feedback. Store structured fields for reusable data and localize tool messages when displaying them.
+Import the catalog in `src/templates/vk-review-i18n.mts` and add it to `catalogs`. The menu, Vite routes and standalone file list use that registry. Preserve project titles, tracks, dialogue and feedback. Store structured fields for reusable data and localize tool messages when displaying them.
