@@ -1,18 +1,28 @@
 ---
 name: video-kit
-description: 用 CoSight 的 vk 创建网页视频工程、启动预览、截图和检查画面、处理时间线意见、对比审片轮次、生成代理片，按用户明确要求导出成片。
+description: Use CoSight to create a web video project, preview and check frames, respond to review notes, compare revisions, and export a finished film on explicit request.
 ---
 
 # CoSight
 
-在含有 `video-kit.json` 的工程目录执行命令。工程已安装工具时用 `npx vk`，从源码运行时用本技能目录的 `vk` 可执行文件。下文简写为 `vk`。初始化和依赖安装见 [README](README.md)。
+Run commands beside `video-kit.json`. In this guide, `vk` means the project's `./node_modules/.bin/vk` or the executable in this skill's directory. See the [README](README.md) for installation and project setup.
 
-1. 先看 `vk stage`。新一轮修改执行 `vk stage draft`。所有时间用成片时间，可写秒数或 m:ss.ss。
-2. 用 `vk dev --status` 检查服务，需要时运行 `vk dev --detach`。改完用 `vk check` 检查报错与空白，用 `vk stills 1,5,10` 检查画面。需要数值时用 `vk probe --t 1 --js "document.title"`。
-3. 用户看片用 `vk review`，有混音时加 `--audio out/mix.wav`。打开并提供完整链接。独立审片加 `--blind`。只接受视频文件的审片工具用 `vk proxy`。不要把素材交给未经授权的外部服务。
-4. 收到反馈先读 `vk notes`，按镜头、源文件、区域与编辑提案修改。每条用 `vk notes --resolve ID --as done --reply "改动说明"` 答复。未采纳用 `declined` 并说明原因，缺信息用 `question` 并写问题。完成答复再运行 `vk review`，用 `vk diff` 核对漏改与额外变化。
-5. 用户明确要求导出后，记录原话 `vk stage export --by "用户原话"`，再运行 `vk render --profile final`，按需附混音。批准最长有效 12 小时。看一版或改一下都仍在草稿期。用 `vk sheet 文件.mp4` 检查结果。
+## Check a draft
 
-工程接入见 [页面协议](docs/page-contract.md) 和 [时间线布局](docs/project-layout.md)。审片期间保持服务运行，结束后用 `vk dev --stop` 关闭自己启动的服务。
+1. Check `vk stage`. Start each new edit with `vk stage draft`. Use finished-film times in seconds or `m:ss.ss`.
+2. Check `vk dev --status`. Start the preview with `vk dev --detach` if needed.
+3. Run `vk check` after editing. Inspect errors and blank stretches with `vk stills 1,5,10`. To inspect a page value, run `vk probe --t 1 --js "document.title"`.
 
-详见 [Agent 工作指南](docs/agent-guide.md)，包括独立审片、离线意见、录音、混音、检查点与交付。保留已有录音、缓存及工程文件，永久清理前先征得同意。
+## Review and revise
+
+1. Run `vk review`, adding `--audio out/mix.wav` for a cut with a mix. Open the complete URL, share it with the reviewer and keep the server running. Use `--blind` for an independent review. Use `vk proxy` when a reviewer needs a video file. Get permission before sending material to an external service.
+2. Read `vk notes` before revising. Use each note's shot, source file, region and proposed edit to locate the change. Answer each note with `vk notes --resolve ID --as done --reply "What changed"`. Use `declined` with a reason or `question` with the information you need.
+3. Run `vk review` again and check `vk diff` for missed edits or unexpected changes. Stop a server you started with `vk dev --stop` when review ends.
+
+The CLI uses English. Reviewers choose the interface language in the browser. Preserve the original wording of notes and replies.
+
+## Export
+
+Keep previews and revisions in draft. When the user explicitly requests the finished file, record their exact words with `vk stage export --by "USER REQUEST"`. Approval lasts up to 12 hours. Run `vk render --profile final` with the selected cut and mix, then check `vk sheet FILE.mp4`. Preserve recordings, caches and project files. Ask before permanent deletion.
+
+See the [agent guide](docs/agent-guide.md) for offline feedback, recordings, mixing and checkpoints. To connect a custom project, follow the [page contract](docs/page-contract.md) and [timeline layout](docs/project-layout.md).

@@ -1,19 +1,23 @@
-# 工具设计
+# How CoSight renders and compares revisions
 
-## 时间与帧
+## Film time and page time
 
-所有用户输入和意见用成片秒数。页面按输出帧率除以 speed 的时钟画帧，编码按输出帧率进行。相同输入下同一帧应当可复现。只有画面完全由时间决定时才声明 pure，依赖前序状态的画面需要预走。页面协议见 [page-contract](page-contract.md)。
+Reviewers mark moments in the finished film. CoSight converts those times to the page clock for rendering. A 60 fps export at `speed: 1.5` uses a 40 fps page clock and encodes at 60 fps. The frame at 2 seconds in the export shows 3 seconds of source animation.
 
-## 审片和版本对比
+Given the same inputs, a frame must look the same every time. Set `pure` only if the page can draw any frame directly from time. A scene that depends on previous frames needs preroll. See the [page contract](page-contract.md).
 
-审片页把意见、位置和提案写入工程状态。Agent 修改源文件，并对每条意见给出答复。每轮检查点记录工程源码与对应的混音。页面会比较字幕、配音、章节、镜头和画面，优先按照镜头标识对齐，减少剪辑移动导致的误报。默认每秒采样五次，短暂变化可能漏检。视频和图片覆盖的区域使用较宽的阈值来减少解码噪声。需要精确判断时在指定时间截图。
+## What a comparison can detect
 
-## 缓存与快照
+The review page saves notes with their positions and proposed edits. The agent edits the source and records a reply for each note. A checkpoint captures the project source and the mix for that round.
 
-分段缓存记录执行过的函数，函数内部变化只影响用到它的分段。共享顶层常量、样式和切点变化可能影响全片。预走可能让相邻分段也需要重算。页面报错时先排除错误再复用结果。
+CoSight compares shot timing, chapters, subtitles, narration and rendered frames. It aligns shots by ID where possible, so moving an unchanged shot need not flag every frame that follows. The default scan samples five frames per second and can miss a brief flash. Image and video regions use a wider tolerance for decoding noise. For a precise check, inspect the relevant frame with `vk stills`.
 
-终版默认从冻结快照渲染，私有 Vite 服务读取工程内副本。外部相对引用、软链目标、node_modules 和输出目录仍可能指向实时文件。准备导出时保持这些依赖稳定。封面与成片的加载边界见 [封面隔离](cover-film-isolation.md)。
+## Segment reuse and export snapshots
 
-## 本地数据
+CoSight records which functions each segment runs. Editing a function body can leave segments that never called it in the cache. Shared constants, styles or cuts can invalidate the entire film. Preroll may also bring a change into a neighboring segment. Resolve page errors before relying on cached results.
 
-预览服务用于可信的本地工程。审片意见、录音、素材路径和检查点可能含有私人内容，保持服务仅在本机可访问。不要提交 .video-kit、混音或工作缓存。单独备份有价值的录音和审片记录。
+By default, a final render starts a private Vite server with a frozen copy of the project. Relative imports outside the project, symlink targets, `node_modules` and output directories can still refer to live files. Keep them stable during export. See [loading covers separately](cover-film-isolation.md) for ways to keep unrelated edits out of the film's dependencies.
+
+## Local project data
+
+Keep the preview server on localhost and use trusted projects. Review notes, recordings, media paths and checkpoints can contain private information. Keep `.video-kit/`, mixes and working caches out of version control. Back up valuable recordings and review history separately.

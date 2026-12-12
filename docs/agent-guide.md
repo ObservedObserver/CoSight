@@ -2,6 +2,8 @@
 
 Work in the directory containing `video-kit.json`. Here `vk` means the installed `./node_modules/.bin/vk`, or the executable in a trusted kit checkout. Never fetch an unrelated package named vk. For installation see the [quick start](../README.md). This is a local workflow. Do not expose a dev server or send files to another service without authorization.
 
+The CLI always reports status and errors in English. Reviewers can switch between English and Simplified Chinese in the browser without changing the film, captions or round. Keep original note text intact and reply in the reviewer's language when appropriate.
+
 ## Start and check a draft
 
 1. Confirm the project, cut (`query`), frame rate and playback speed. Run `vk stage` and read `vk notes` before revising an existing cut. At the start of a new edit run `vk stage draft`, even after a recent export.

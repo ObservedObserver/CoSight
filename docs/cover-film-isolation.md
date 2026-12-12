@@ -1,10 +1,10 @@
-# 封面与成片隔离
+# Load cover compositions separately
 
-把封面放进 `src/covers/`，封面合成名以 `cover` 开头。成片的依赖图保持稳定，修改封面时可以继续复用成片的分段缓存。
+If your project includes covers, load each cover only when the preview requests it. This keeps cover edits out of the film's dependency graph so CoSight can reuse cached film segments.
 
-## 合成入口
+## Load a cover on demand
 
-在模板的 `src/comps.ts` 中保留成片的静态导入，仅在选择封面时加载封面模块。
+In the starter project's `src/comps.ts`, keep the static import for the film. Give cover compositions IDs starting with `cover` and load them from `src/covers/`.
 
 ```ts
 export async function loadComposition(id: string): Promise<Composition | undefined> {
@@ -16,11 +16,13 @@ export async function loadComposition(id: string): Promise<Composition | undefin
 }
 ```
 
-在 `src/covers/index.tsx` 导出 `COVERS`。封面模块顶层只声明组件、常量和函数。把图片解码、字体加载和其他异步初始化放在对应合成的 `prepare()` 中，运行库会在画首帧前等待它完成。
+Export `COVERS` from `src/covers/index.tsx`. At module scope, declare only components, constants and functions. Decode images, load fonts and perform other asynchronous setup in each composition's `prepare()` callback. The runtime waits for it before drawing the first frame.
 
 ```tsx
 import type { Composition } from 'cosight/runtime';
+
 function Cover() { return <div>Example</div>; }
+
 export const COVERS: Record<string, Composition> = {
     coverWide: {
         component: Cover, duration: 1, width: 1920, height: 1080,
@@ -29,10 +31,10 @@ export const COVERS: Record<string, Composition> = {
 };
 ```
 
-## 检查依赖
+## Check the dependencies
 
-1. 在成片页面的网络请求中查找 covers。检查静态导入、汇总导出和 CSS 引用。封面可以使用共用组件，成片只引用共用模块。
-2. 若字体脚本读源码收集字符，给 glob 加排除项。例如在 `src/fx/fonts.ts` 里使用 `import.meta.glob(['../**/*.tsx', '!../covers/**'], { query: '?raw', eager: true })`。检查其他 eager 导入和显式 watch 配置。
-3. 分别运行 `vk stills 0 --query comp=film` 与 `vk stills 0 --query comp=coverWide --full`。单独修改封面，确认成片仍能加载且画面不变。
+1. Open the film and look for requests to `covers/` in the browser's network panel. Trace any requests through static imports, re-exports and CSS. Put shared components in a module that both compositions can import directly.
+2. Check eager imports, watch paths and any font script that scans the source for characters. For example, in `src/fx/fonts.ts`, exclude covers with `import.meta.glob(['../**/*.tsx', '!../covers/**'], { query: '?raw', eager: true })`.
+3. Run `vk stills 0 --query comp=film` and `vk stills 0 --query comp=coverWide --full`. Change the cover alone and repeat both commands. The cover should change and the film frame should stay the same.
 
-[冻结快照](design-notes.md) 在渲染开始时固定工程内的源码。目录外依赖和链接目标仍可能变化。导出过程中也要保持共享依赖稳定。
+A [render snapshot](design-notes.md) freezes source inside the project. Keep external dependencies and symlink targets stable throughout the export.

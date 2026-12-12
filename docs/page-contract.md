@@ -1,50 +1,56 @@
-# 页面约定
+# Connect a web page to CoSight
 
-vk 把一部片子当成一个网页来渲染、检查和审片。它对这个网页只有下面这些要求。满足了，用什么框架画都可以。
+CoSight opens the film in a browser and asks the page to draw specific frames. Any framework can implement this contract. If you use React, the [starter runtime](#react-runtime) implements it for you.
 
-## 网址
+## Render URL
 
-```text
-<url>/?render=1&t=<起始秒>&fps=<帧率>&<video-kit.json 里 query 的参数>
-```
+CoSight opens a URL such as `http://localhost:5173/?render=1&t=3&fps=60&comp=film`.
 
-- `render=1`：由 vk 打开。页面按真实尺寸画，不显示播放控件。
-- `t`：页面准备好时应当停在的时间（秒）。
-- `fps`：这次渲染用的帧率。提速片是 `成片帧率 ÷ speed`。
+| Parameter | What the page should do |
+| --- | --- |
+| `render=1` | Draw at the composition's full size and hide playback controls. |
+| `t` | Draw the initial frame at this many seconds on the page clock. |
+| `fps` | Use this frame rate for the page clock. CoSight divides the output frame rate by `speed`. |
+| Project query | Read any additional parameters from `video-kit.json`, such as `comp=film`. |
 
-## `window.__director`
+## Expose `window.__director`
 
-| 字段 | 必需 | 含义 |
+CoSight waits for `ready` before requesting frames. It captures each frame after the promise returned by `setFrame` resolves.
+
+| Field | Required | Behavior |
 | --- | --- | --- |
-| `ready` | 是 | 第一帧画好以后变成 `true`。vk 等它 |
-| `fps` | 是 | 页面时钟的帧率 |
-| `totalFrames` | 是 | 总帧数 |
-| `setFrame(f)` | 是 | 画出第 `f` 帧，返回 Promise，画稳了（异步内容到位、DOM 不再变）才 resolve。vk 在它 resolve 之后截图 |
-| `cuts` | 否 | 镜头切点（秒）。vk 在切点处分段，分段缓存和并行渲染都靠它 |
-| `width` / `height` | 否 | 画面尺寸。`video-kit.json` 没写 `size` 时用它 |
-| `duration` / `lead` | 否 | 总长（秒）、故事时钟开始前的片头长度。审片页的时间线用 |
-| `cues` | 否 | 页面在渲染过程中登记的声音提示点，随成片一起写出 |
-| `pure` | 否 | 每一帧只由时间决定时设为 `true`，vk 就不做逐帧预走，直接跳到任意帧 |
+| `ready` | Yes | Set to `true` when the first frame is fully drawn. |
+| `fps` | Yes | Frame rate of the page clock. |
+| `totalFrames` | Yes | Number of frames in this composition. |
+| `setFrame(f)` | Yes | Draw frame `f`. Resolve the promise only after asynchronous content has loaded and the DOM has settled. |
+| `cuts` | No | Shot boundaries in seconds. CoSight splits work here for parallel rendering and segment caching. |
+| `width`, `height` | No | Dimensions in pixels when the project omits `size`. |
+| `duration`, `lead` | No | Total duration and the delay before the story clock starts, both in seconds. The review timeline uses these values. |
+| `cues` | No | Audio cues registered during rendering and written alongside the film. |
+| `pure` | No | Set to `true` if every frame depends only on time and can be drawn without stepping through earlier frames. |
 
-两条隐含的要求：
+## Make frames reproducible
 
-- **同一帧每次画出来都一样。** 分段缓存、只重渲改动的段、冻结快照、轮次对比都建立在这上面。动画由时间算出来，不靠定时器。CSS 动画可以用：渲染时 vk 把文档时间线冻结，运行库按虚拟时间逐帧定位。
-- **不写 `pure` 时，vk 会从目标时间往前 `preroll` 秒逐帧走过来。** 所以依赖前几帧状态的页面（进入动画、脚本驱动的 DOM）也能截到正确的画面。
+The same inputs must produce the same frame for segment caching, snapshot renders and revision comparisons to work. Compute animation from the page clock. During rendering, CoSight freezes the document timeline so the runtime can seek CSS animations to the requested time.
 
-## kit 自带的实现
+When `pure` is unset or false, CoSight steps forward from up to `preroll` seconds before the target. This gives stateful effects, such as scripted DOM transitions, time to settle.
 
-`cosight/runtime` 是这份约定的一个 React 实现，工程模板用的就是它：
+## React runtime
+
+In the starter project, `src/comps.ts` exports the composition loader. Use it from the page entry point.
 
 ```ts
-import { mountFilm, useAbsTime, Seq, interp, Easing } from 'cosight/runtime';
+import { mountFilm } from 'cosight/runtime';
+import { loadComposition } from './comps';
 
-await mountFilm({ load: (id) => compositions[id], defaultComp: 'film' });
+await mountFilm({ load: loadComposition, defaultComp: 'film' });
 ```
 
-- `mountFilm`：按 `?comp=` 取出一条剪辑（组件、时长、尺寸、切点），挂到 `#root`，发布 `window.__director`。人打开时带播放条，vk 打开时没有。
-- `director`：虚拟时钟。`track(promise)`、`addBusy(fn)`、`observe(node)` 用来告诉它「这一帧还没画稳」。
-- `useFrame` / `useTime` / `useAbsTime`、`Seq`、`interp`、`spring`、`keyframes`、`Easing`：从时钟算画面用的工具。
+`mountFilm` selects a composition using `?comp=`, mounts it in `#root` and publishes `window.__director`. Interactive visits include a playback bar. Render requests hide it.
 
-运行库以 TypeScript 源码发布，由工程自己的 Vite 编译。kit 的 Vite 插件会让它和工程共用同一份 React。
+- Use `director.track(promise)`, `director.addBusy(fn)` and `director.observe(node)` to tell the runtime when work is still pending.
+- Read the clock with `useFrame`, `useTime` or `useAbsTime`. Build scenes with `Seq`, `interp`, `spring`, `keyframes` and `Easing`.
 
-不用 React 的页面：自己实现上表的字段即可，其余命令照常可用。审片页的时间线自动接通另有约定，见 [工程约定](project-layout.md)。
+The package ships the runtime as TypeScript. Your project's Vite server compiles it, and the CoSight plugin lets the runtime share the project's React instance.
+
+For named shots, chapters, narration and subtitles in the review timeline, see the [project layout](project-layout.md).
