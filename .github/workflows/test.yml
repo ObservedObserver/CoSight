@@ -23,6 +23,7 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
       # Chromium for the pinned playwright-core; on Linux also the system libraries it needs
       - run: node scripts/vk.mjs setup ${{ runner.os == 'Linux' && '--with-deps' || '' }}
       - run: node scripts/vk.mjs doctor

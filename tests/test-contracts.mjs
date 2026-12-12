@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import videoKit from 'cosight/vite';
-import { loadConfig, pageUrl, parseArgs, parseTimes, pool, resolveProfile, tc } from '../scripts/lib/core.mjs';
+import { exec, loadConfig, pageUrl, parseArgs, parseTimes, pool, resolveProfile, tc } from '../scripts/lib/core.mjs';
 import { UI_FILES } from '../scripts/lib/i18n.mjs';
 import { createRequire } from 'node:module';
 
@@ -24,6 +24,10 @@ test('public entry points and review assets', () => {
     assert.match(help.stdout, /render .*review .*notes .*diff .*init .*doctor .*setup/);
     assert.equal(run('unknown').status, 1);
     assert.equal(run('constructor').status, 1);
+});
+
+test('missing subprocesses reject the caller with the original system error', async () => {
+    await assert.rejects(exec(join(import.meta.dirname, 'missing-executable'), []), { code: 'ENOENT' });
 });
 
 test('CLI parsing preserves positional arguments, timestamps and profile defaults', () => {
