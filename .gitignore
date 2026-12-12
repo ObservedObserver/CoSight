@@ -5,3 +5,10 @@ tests/fixture/vk-review*.html
 tests/fixture/vk-review-*
 node_modules
 !tests/fixture/node_modules
+
+# Compiled package entry points and browser modules
+/scripts/
+/vite-plugin.mjs
+/templates/*.js
+/templates/*.mjs
+/.types/

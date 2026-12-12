@@ -14,7 +14,10 @@
     "vk": "scripts/vk.mjs"
   },
   "exports": {
-    "./vite": "./vite-plugin.mjs",
+    "./vite": {
+      "types": "./.types/vite-plugin.d.mts",
+      "default": "./vite-plugin.mjs"
+    },
     "./runtime": "./runtime/index.ts",
     "./package.json": "./package.json"
   },
@@ -34,12 +37,17 @@
     "docs/page-contract.md",
     "docs/project-layout.md",
     "docs/agent-guide.md",
-    "adapters/codex/AGENTS.md"
+    "adapters/codex/AGENTS.md",
+    ".types/vite-plugin.d.mts"
   ],
   "engines": {
     "node": ">=20.11"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x scripts/vk.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.runtime.json",
+    "prepare": "npm run build",
+    "pretest": "npm run build",
     "test": "node tests/run.mjs",
     "doctor": "node scripts/vk.mjs doctor"
   },
@@ -66,11 +74,13 @@
     }
   },
   "devDependencies": {
+    "@types/node": "^20.19.43",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.7.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "typescript": "^5.9.3",
     "vite": "^6.4.4"
   },
   "license": "Apache-2.0"
