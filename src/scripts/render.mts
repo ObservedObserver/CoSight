@@ -385,7 +385,14 @@ export default async function render(args: CliArgs) {
         fs.writeFileSync(list, segs.map((s) => `file '${path.join(cacheDir, s.file).replace(/'/g, "'\\''")}'`).join('\n'));
         const audio = await getAudio();
         const aIn = audio ? [...(from > 0 ? ['-ss', String(from / outFps)] : []), '-i', audio] : [];
-        const aOut = audio ? ['-map', '0:v', '-map', '1:a', '-af', 'apad', '-c:a', audioCodec(ffmpeg), '-b:a', '256k', '-ar', '48000', '-shortest'] : [];
+        // Give both streams a finite end. An unbounded apad depends on -shortest stopping the
+        // encoder when the stream-copied video ends, and can keep the render lock held indefinitely.
+        const samples = Math.round((to - from) * 48000 / outFps);
+        const aOut = audio ? [
+            '-map', '0:v', '-map', '1:a',
+            '-af', `aresample=48000,apad=whole_len=${samples},atrim=end_sample=${samples}`,
+            '-c:a', audioCodec(ffmpeg), '-b:a', '256k', '-ar', '48000',
+        ] : [];
         await run(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...aIn, ...aOut, '-c:v', 'copy', '-movflags', '+faststart', '-f', 'mp4', partial]);
         const muxMs = performance.now() - tMux0;
         fs.renameSync(partial, outFile);
