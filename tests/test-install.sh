@@ -15,6 +15,26 @@ do
         ./node_modules/.bin/vk doctor
         test -s node_modules/cosight/docs/agent-guide.md
         test -s node_modules/cosight/LICENSE
+        # Resolve the public plugin and assets as a consumer, outside this checkout.
+        node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+import videoKit from 'cosight/vite';
+const server = await createServer({
+    configFile: false, plugins: [videoKit()],
+    server: { host: '127.0.0.1', port: 0 },
+});
+try {
+    await server.listen();
+    const base = 'http://127.0.0.1:' + server.httpServer.address().port;
+    const response = await fetch(base + '/__vk/review');
+    assert.equal(response.headers.get('x-vk-review'), '1');
+    assert.match(await response.text(), /vk-review/);
+    const asset = await fetch(base + '/__vk/vk-review-i18n.mjs');
+    assert.match(asset.headers.get('content-type'), /javascript/);
+    assert.match(await asset.text(), /resolveLanguage/);
+} finally { await server.close(); }
+JS
     )
 done
 
