@@ -213,8 +213,13 @@ export default function videoKit(): Plugin {
             // source): keep it out of the dependency pre-bundle so an installed kit and a linked checkout are served the
             // same way, and make it share the project's one copy of React. Projects that only import this plugin by
             // path get neither setting, so their configuration (and with it their render cache) is unchanged.
-            const packaged = usesKitPackage(path.resolve(user.root || process.cwd()));
+            const root = path.resolve(user.root || process.cwd());
+            const packaged = usesKitPackage(root);
+            // Vite's default node_modules/.vite is shared when multiple films link
+            // the same dependencies. Starting one can invalidate another's imports (504).
+            const shared = !user.cacheDir && fs.lstatSync(path.join(root, 'node_modules'), { throwIfNoEntry: false })?.isSymbolicLink();
             return { ...(packaged && { optimizeDeps: { exclude: KIT_NAMES }, resolve: { dedupe: ['react', 'react-dom'] } }),
+                ...(shared && { cacheDir: path.join(root, '.video-kit', 'vite-cache', 'live', 'node_modules', '.vite') }),
                 server: { watch: { ignored: ['**/.video-kit/dev-server.*', '**/.video-kit/review-*', '**/.video-kit/review-rounds/**', '**/.video-kit/review-data/**', '**/.video-kit/mix-edits/**', '**/.video-kit/mix-audio/**', '**/.video-kit/voice-takes/**', '**/.video-kit/review-thumbs/**', '**/.video-kit/review-status/**', '**/.video-kit/checkpoints/**', '**/.video-kit/snapshot/**', '**/.video-kit/vite-cache/**', '**/.video-kit/fingerprints/**', '**/.video-kit/diffs/**'] } } };
         },
         resolveId(id: string) {

@@ -15,6 +15,7 @@ import type { CliArgs } from '../types/project.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { renderGuard } from './lib/resources.mjs';
 import { capture, deps, exec, fmtS, launch, loadConfig, openPage, parseTime, pickWorkers, probeClock, step, tc } from './lib/core.mjs';
 
 const TW = 320;
@@ -29,6 +30,8 @@ function thumbs(ffmpeg: string, each: (px: Buffer) => void) {
         for (; pend.length >= TW * TH; pend = pend.subarray(TW * TH)) each(pend.subarray(0, TW * TH));
     });
     const done = new Promise<void>((res, rej) => ff.on('close', (c) => (c === 0 ? res() : rej(new Error(`ffmpeg exited ${c}`)))));
+    // An interrupted scan kills ffmpeg instead of awaiting end().
+    done.catch(() => {});
     return {
         write: async (buf: Buffer) => {
             if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once('drain', r));
@@ -71,6 +74,8 @@ export default async function check(args: CliArgs) {
     const minS = Number(args.min ?? 1);
     if (!(rate > 0 && rate <= 60)) throw new Error(`--fps must be between 0 and 60 (got ${args.fps})`);
     const t0 = Date.now();
+    const guard = renderGuard(cfg.dir, cfg.dir);
+    guard.check();
     const browser = await launch(chromium);
     try {
         const { info, outFps, srcFps } = await probeClock(browser, cfg, { outFps: rate });
@@ -78,7 +83,8 @@ export default async function check(args: CliArgs) {
         const to = Math.min(info.total, args.to !== undefined ? Math.round(parseTime(args.to, '--to') * outFps) : info.total);
         if (!(from >= 0 && from < to)) throw new Error(`empty range (film is ${(info.total / outFps).toFixed(2)} s)`);
         const pre = info.pure || cfg.preroll === 0 ? 0 : Math.round(cfg.preroll * srcFps);
-        const lanes = Math.max(1, Math.min(pickWorkers(cfg, info).n, Math.ceil((to - from) / (10 * rate))));
+        guard.check(true);
+        const lanes = guard.limited ? 1 : Math.max(1, Math.min(pickWorkers(cfg, info).n, Math.ceil((to - from) / (10 * rate))));
         const errors = new Map<string, { t: number; n: number }>(); // text → { t (film s), n }
         const verdict = new Array<ReturnType<typeof judge>>(to - from).fill(null);
         await Promise.all(
@@ -104,6 +110,7 @@ export default async function check(args: CliArgs) {
                 try {
                     for (let f = start; f < a; f++) await step(page, f);
                     for (let f = a; f < b; f++) {
+                        guard.checkScan(lanes);
                         cur = f;
                         await step(page, f);
                         await th.write(await capture(cdp, { quality: 70 }));

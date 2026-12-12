@@ -18,6 +18,7 @@ import { msg } from './i18n.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { renderGuard } from './resources.mjs';
 import { deps, launch, readJson, sha, writeJsonAtomic } from './core.mjs';
 import { alignShots, buildHunks, checkNotes, pictureChanges, structureChanges, PICTURE } from './diff.mjs';
 import { FP_H, FP_RATE, FP_W, fpKey, loadFingerprint, readStructure, recapture, saveFingerprint, scanFilm } from './fingerprint.mjs';
@@ -129,6 +130,7 @@ export async function computeDiff(cfg: ProjectConfig, a: Checkpoint, b: Checkpoi
             result = { ...base, identical: true, align: [], hunks: [], anchorsA: {}, errors: [], ms: Date.now() - t0 };
         } else {
             const { chromium, ffmpeg } = deps(cfg.dir);
+            renderGuard(cfg.dir, cfg.dir).check();
             const browser = await launch(chromium);
             let A, B, segs, picture: ReturnType<typeof pictureChanges> = [];
             try {

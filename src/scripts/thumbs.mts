@@ -5,6 +5,7 @@ import type { CliArgs, ProjectConfig, Clock } from '../types/project.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { renderGuard } from './lib/resources.mjs';
 import { capture, deps, launch, loadConfig, openPage, otherRenders, pickWorkers, pool, probeClock, run, step, writeJsonAtomic } from './lib/core.mjs';
 import { reviewFingerprint } from './lib/review-rounds.mjs';
 import { claimThumbs, readThumbs, thumbsDir } from './lib/review-thumbs.mjs';
@@ -14,8 +15,9 @@ const perSheet = 100;
 const defaultEvery = (duration: number) => duration <= 1200 ? 4 : Math.max(4, Math.ceil(duration / 400));
 const frameFile = (tmp: string, k: number | string) => path.join(tmp, `frame-${k}.jpg`);
 
-async function captureFrames(browser: Browser, cfg: ProjectConfig, { info, srcFps, outFps }: Clock, every: number, count: number, tmp: string) {
-    const lanes = Math.min(count, otherRenders(cfg).length ? 1 : 3, pickWorkers(cfg, info, { capSize: info.size }).n);
+async function captureFrames(browser: Browser, cfg: ProjectConfig, { info, srcFps, outFps }: Clock, every: number, count: number, tmp: string, guard: ReturnType<typeof renderGuard>) {
+    guard.check(true);
+    const lanes = guard.limited ? 1 : Math.min(count, otherRenders(cfg).length ? 1 : 3, pickWorkers(cfg, info, { capSize: info.size }).n);
     const groups = Array.from({ length: lanes }, (_, n) => ({
         first: Math.floor(n * count / lanes), end: Math.floor((n + 1) * count / lanes),
     }));
@@ -38,6 +40,7 @@ async function captureFrames(browser: Browser, cfg: ProjectConfig, { info, srcFp
         try {
             let next = start;
             for (let k = first; k < end; k++) {
+                guard.checkScan(lanes);
                 const f = target(k);
                 let buf;
                 try {
@@ -118,6 +121,8 @@ export default async function thumbs(args: CliArgs) {
         }
         const fingerprint = reviewFingerprint(cfg, null);
         const { chromium, ffmpeg } = deps(cfg.dir);
+        const guard = renderGuard(cfg.dir, dir);
+        guard.check();
         const browser = await launch(chromium);
         let duration, every, count, cell, missing, firstError;
         try {
@@ -129,11 +134,12 @@ export default async function thumbs(args: CliArgs) {
             const [w, h] = clock.info.size;
             cell = [width, Math.max(2, 2 * Math.round(width * h / w / 2))];
             tmp = fs.mkdtempSync(path.join(dir, '.capture-'));
-            ({ missing, firstError } = await captureFrames(browser, cfg, clock, every, count, tmp));
+            ({ missing, firstError } = await captureFrames(browser, cfg, clock, every, count, tmp, guard));
         } finally {
             await browser.close();
         }
         if (missing.length === count) throw new Error(`no frames captured · ${count} failed${firstError ? ' · ' + firstError : ''}`);
+        guard.check(true);
         const sheets = await writeThumbSheets(ffmpeg, tmp, count, cell, missing);
         if (!lock.owned()) throw new Error('thumbnail build lock expired during capture');
         for (const name of sheets) fs.renameSync(path.join(tmp, name), path.join(dir, name));

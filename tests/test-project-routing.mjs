@@ -29,6 +29,9 @@ const review = dir => cli(dir, 'review', '--no-thumbs', '--no-diff');
 let editor;
 try {
     await init(a);
+    const cache = root => videoKit().config({root}).cacheDir;
+    assert.ok(cache(a).startsWith(a + path.sep), 'a linked node_modules must not share its Vite cache');
+    assert.equal(videoKit().config({root:a, cacheDir:'custom'}).cacheDir, undefined);
     await cli(a, 'dev', '--detach');
     await init(b);
     assert.notEqual(address(a), address(b), 'a listening localhost port must be skipped');

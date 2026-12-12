@@ -34,11 +34,12 @@ import { captureRenderAudio } from './lib/mix-editor.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-    KIT_VERSION, audioCodec, capture, cores, deps, fmtMB, fmtS, freeDiskBytes, imageDimensions, launch, loadConfig, openPage, otherRenders, pageErrorReport, parseTime, pickWorkers,
+    KIT_VERSION, audioCodec, capture, cores, deps, fmtMB, fmtS, imageDimensions, launch, loadConfig, openPage, otherRenders, pageErrorReport, parseTime, pickWorkers,
     probeClock, readJson, renderLock, resolveAudioInput, resolveProfile, run, sha, shown, sourceHash, startEncoder, step, writeJsonAtomic,
 } from './lib/core.mjs';
 import { buildWorld, depsValid, explain, follow, runLog, worldSummary } from './lib/deps.mjs';
 import { requireExport } from './stage.mjs';
+import { renderGuard } from './lib/resources.mjs';
 import { startSnapshot } from './lib/snapshot.mjs';
 
 /** Segment bounds: scene cuts, merged to ≥ minS and split to ≤ maxS (≈ 1/8 of the film, 2–20 s; fixed per film so
@@ -106,10 +107,13 @@ function splitRun(g: number[], segs: RenderSegment[]) {
     return [g.slice(0, k), g.slice(k)];
 }
 
-export default async function render(args: CliArgs) {
+export default async function render(args: CliArgs, makeGuard = renderGuard) {
     const cfg = loadConfig(args);
     const profile = resolveProfile(args);
     if (profile.name === 'final') requireExport(cfg);
+    const outputDir = args.out ? path.dirname(path.resolve(cfg.dir, String(args.out))) : path.resolve(cfg.dir, cfg.out);
+    const guard = makeGuard(cfg.dir, outputDir);
+    guard.check(true);
     const { chromium, ffmpeg } = deps(cfg.dir);
     const getAudio = captureRenderAudio(cfg, resolveAudioInput(cfg, args.audio));
     const only = args.only !== undefined ? parseRanges(args.only === true ? '' : args.only) : null;
@@ -129,6 +133,7 @@ export default async function render(args: CliArgs) {
     let partial = null;
     try {
         release = args['no-wait'] ? () => {} : await renderLock(`${path.basename(cfg.dir)} ${profile.name}`);
+        guard.check(true); // resources may have changed while waiting for the lock
         browser = await launch(chromium);
         const t0 = Date.now();
         const { info, outFps, srcFps } = await probeClock(browser, cfg, {
@@ -202,8 +207,7 @@ export default async function render(args: CliArgs) {
         }
 
         const needFrames = dirty.reduce((s, i) => s + segs[i].to - segs[i].from, 0);
-        const free = freeDiskBytes(o.dir);
-        if (free < 3e9) console.error(`warning: only ${fmtMB(free)} free on the output disk`);
+        guard.check(true);
 
         // the manifest never claims a segment that is being replaced; each finished segment is recorded at once
         for (const i of dirty) Object.assign(segs[i], { srcHash: null, cues: [], deps: null });
@@ -212,7 +216,8 @@ export default async function render(args: CliArgs) {
         let suspect = 0;
         saveManifest();
 
-        const { n: wantWorkers, why } = pickWorkers(cfg, info, { capSize, outSize: [W, H] });
+        const { n: wantWorkers, why } = guard.limited ? { n: 1, why: 'resource limit' }
+            : pickWorkers(cfg, info, { capSize, outSize: [W, H] });
         // work queue: runs nobody has started, and the runs in progress (each an array of the segments still to start)
         const queue = planRuns(dirty, segs, wantWorkers);
         const active = new Set<number[]>();
@@ -258,10 +263,12 @@ export default async function render(args: CliArgs) {
         // cost (≈ 3% of the time): a fresh page's record holds only the code its own segments ran, so an edit to
         // one shot does not also reach the shots that happened to come after it on the same page.
         const RELOAD_AFTER = Number(process.env.VK_RELOAD_AFTER ?? 30);
+        let live = workers;
         const renderRun = async (g: number[]) => {
             // this worker's first segment leaves the run at once (before the page loads), so nobody else can take it
             let next = g.shift();
             while (next !== undefined) {
+                guard.check();
                 const first = segs[next].from;
                 const start = Math.max(0, first - preroll);
                 const tOpen = Date.now();
@@ -286,6 +293,7 @@ export default async function render(args: CliArgs) {
                     await sip();
                     const tPrePerf = performance.now();
                     for (let f = start; f < first; f++) {
+                        guard.check();
                         await step(page, f);
                         stats.prerollFrames++;
                         await sip();
@@ -300,6 +308,7 @@ export default async function render(args: CliArgs) {
                         const enc = startEncoder(ffmpeg, tmp, { fps: outFps, W, H, profile, threads, capSize });
                         try {
                             for (let f = s.from; f < s.to; f++) {
+                                guard.check();
                                 const ts = performance.now();
                                 await step(page, f);
                                 const tc = performance.now();
@@ -348,6 +357,9 @@ export default async function render(args: CliArgs) {
                         if (log?.stale) stale++;
                         else if (broken()) suspect++;
                         saveManifest();
+                        // Return the unclaimed tail without losing any work. A worker
+                        // already inside an encoder finishes its current segment first.
+                        if (guard.limited && live > 1) return;
                         next = g.shift();
                         if (next !== undefined && log && Date.now() - tPage >= RELOAD_AFTER * loadCost) {
                             stats.reloads++;
@@ -360,20 +372,40 @@ export default async function render(args: CliArgs) {
             }
         };
         try {
-            await Promise.all(Array.from({ length: workers }, async () => {
-                for (let g; (g = take()); ) {
-                    active.add(g);
-                    try {
-                        await renderRun(g);
-                    } finally {
-                        active.delete(g);
+            const lanes = Array.from({ length: workers }, async () => {
+                try {
+                    for (;;) {
+                        if (guard.limited && live > 1) return;
+                        const g = take();
+                        if (!g) return;
+                        active.add(g);
+                        try {
+                            await renderRun(g);
+                            if (g.length) queue.push(g);
+                        } finally {
+                            active.delete(g);
+                        }
                     }
+                } finally {
+                    live--;
                 }
-            }));
+            });
+            try {
+                await Promise.all(lanes);
+            } catch (error) {
+                // Let every encoder and page clean up before releasing the render lock.
+                await browser.close().catch(() => {});
+                await Promise.allSettled(lanes);
+                throw error;
+            }
         } finally {
             clearInterval(tick);
         }
         const tRender = (Date.now() - tr) / 1000;
+
+        await browser.close();
+        browser = null;
+        guard.check(true);
 
         // stale segment cleanup
         const keep = new Set([...segs.map((s) => s.file), 'manifest.json', 'list.txt']);
@@ -393,7 +425,20 @@ export default async function render(args: CliArgs) {
             '-af', `aresample=48000,apad=whole_len=${samples},atrim=end_sample=${samples}`,
             '-c:a', audioCodec(ffmpeg), '-b:a', '256k', '-ar', '48000',
         ] : [];
-        await run(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...aIn, ...aOut, '-c:v', 'copy', '-movflags', '+faststart', '-f', 'mp4', partial]);
+        // The new file coexists with the segments and any previous output.
+        const videoBytes = segs.reduce((n, s) => n + fs.statSync(path.join(cacheDir, s.file)).size, 0);
+        guard.check(true, videoBytes + (audio ? Math.ceil((to - from) / outFps * 32000) : 0));
+        const controller = new AbortController();
+        const monitor = setInterval(() => {
+            try { guard.check(true); } catch (e) { controller.abort(e); }
+        }, 2000);
+        try {
+            await run(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, ...aIn, ...aOut, '-c:v', 'copy', '-movflags', '+faststart', '-f', 'mp4', partial], { signal: controller.signal });
+        } catch (e) {
+            throw controller.signal.reason ?? e;
+        } finally {
+            clearInterval(monitor);
+        }
         const muxMs = performance.now() - tMux0;
         fs.renameSync(partial, outFile);
         partial = null;

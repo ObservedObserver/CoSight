@@ -37,3 +37,11 @@ For offline review import a JSON file with `vk notes --import feedback.json`. Us
 - `vk measure FILE` checks loudness. `vk loudness in.wav --target -16 --tp -1.5 --out out/mix.wav` is an example, not a universal target. `vk mux v.mp4 a.wav --out out/combined.mp4` replaces audio.
 - A draft, preview or request to see changes does not authorize final export. When the user explicitly asks for the finished file, record their actual words with `vk stage export --by "…"`. Run `vk render --profile final` with the chosen audio and cut, then check `vk sheet FILE.mp4`. Approval lasts at most 12 hours. Return to draft before further edits.
 - `vk checkpoint --list` shows saved versions. `vk disk` reports storage. Leave user data, caches and recordings in place unless cleanup is authorized. Stop a detached server that you started with `vk dev --stop` when the review ends.
+
+## Resource limits
+
+Before starting a render or proxy, CoSight checks the project, destination and temporary storage, plus the startup disk on macOS. Keep at least 3 GiB free on each, plus room for the assembled file on the destination. Below 6 GiB or on a macOS memory warning, even an explicit worker count drops to one. Active workers finish their current segments and hand off the remainder. The limit lasts for the rest of the job.
+
+During frame capture CoSight samples at most once every two seconds. A disk below the reserve or critical macOS memory pressure stops the job. The previous output stays in place. Retry the same command without `--force` to reuse completed segments. The memory signal uses the macOS VM pressure level when available. Other platforms retain disk protection.
+
+Checks, thumbnail generation and visual comparisons also check resources. They start with one page under a warning. A parallel scan that encounters pressure stops so it can be retried without publishing partial results.

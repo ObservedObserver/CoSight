@@ -19,6 +19,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { renderGuard } from './resources.mjs';
 import { capture, openPage, pickWorkers, probeClock, readJson, sha, step, writeJsonAtomic } from './core.mjs';
 
 export const FP_W = 192;
@@ -70,6 +71,8 @@ function scaler(ffmpeg: string, w: number, h: number, each: (px: Buffer) => void
         for (; pend.length >= size; pend = pend.subarray(size)) each(pend.subarray(0, size));
     });
     const done = new Promise<void>((res, rej) => ff.on('close', (c) => (c === 0 ? res() : rej(new Error(`ffmpeg exited ${c}`)))));
+    // An interrupted scan kills ffmpeg instead of awaiting end().
+    done.catch(() => {});
     return {
         write: async (buf: Buffer) => { if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once('drain', r)); },
         end: async () => { ff.stdin.end(); await done; },
@@ -88,7 +91,9 @@ export async function scanFilm(browser: Browser, cfg: ProjectConfig, { ffmpeg, r
     const { info, outFps, srcFps } = await probeClock(browser, cfg, { outFps: rate });
     const total = info.total;
     const pre = info.pure || cfg.preroll === 0 ? 0 : Math.round(cfg.preroll * srcFps);
-    const lanes = Math.max(1, Math.min(cap ?? Infinity, pickWorkers(cfg, info).n, Math.ceil(total / (10 * rate))));
+    const guard = renderGuard(cfg.dir, cfg.dir);
+    guard.check();
+    const lanes = guard.limited ? 1 : Math.max(1, Math.min(cap ?? Infinity, pickWorkers(cfg, info).n, Math.ceil(total / (10 * rate))));
     const size = frameBytes(w, h);
     const data = Buffer.alloc(total * size);
     const soft = Buffer.alloc(total);   // 1 where the frame holds footage or pictures
@@ -115,6 +120,7 @@ export async function scanFilm(browser: Browser, cfg: ProjectConfig, { ffmpeg, r
         try {
             for (let f = start; f < a; f++) await step(page, f);
             for (let f = a; f < b; f++) {
+                guard.checkScan(lanes);
                 cur = f;
                 const rects = await stepSettled(page, f);
                 if (rects.length) {
