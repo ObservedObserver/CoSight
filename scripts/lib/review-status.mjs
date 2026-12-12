@@ -1,4 +1,3 @@
-import { msg } from './i18n.mjs';
 /**
  * What the agent did about each review note: the other half of the notes loop. The reviewer writes notes on the page
  * (review-notes.mjs); the agent answers each one with `vk notes --resolve`, and the page shows the answer beside the
@@ -13,10 +12,10 @@ import { sha, writeJsonAtomic } from './core.mjs';
 import { readNotes } from './review-notes.mjs';
 
 export const STATUSES = {
-    get done() { return msg('status.done'); },
-    get declined() { return msg('status.declined'); },
-    get question() { return msg('status.question'); },
-    get open() { return msg('status.pending'); },
+    done: 'Done',
+    declined: 'Declined',
+    question: 'Needs input',
+    open: 'Open',
 };
 const file = (root, page) => path.join(root, '.video-kit', 'review-status', sha(page) + '.json');
 
@@ -33,12 +32,12 @@ export function notesWithStatus(root, page, round) {
 
 /** `ref` is a note id or the start of one (at least 4 characters), looked up in this cut's notes of every round. */
 export function resolveNote(root, page, ref, { status, reply = '', by = 'agent' }) {
-    if (!Object.hasOwn(STATUSES, status)) throw new Error(msg('status.allowed') + Object.keys(STATUSES).join(' | '));
-    if (status !== 'done' && status !== 'open' && !String(reply).trim()) throw new Error(msg('status.reply'));
+    if (!Object.hasOwn(STATUSES, status)) throw new Error('--as must be one of ' + Object.keys(STATUSES).join(' | '));
+    if (status !== 'done' && status !== 'open' && !String(reply).trim()) throw new Error('Use --reply to explain a decline or ask a question');
     const all = readNotes(root).filter(n => n.page === page);
     const hits = all.filter(n => n.id === ref || (ref.length >= 4 && n.id.startsWith(ref)));
-    if (!hits.length) throw new Error(msg('status.missing') + ref);
-    if (hits.length > 1) throw new Error(msg('status.ambiguous', ref, hits.length));
+    if (!hits.length) throw new Error('Note not found: ' + ref);
+    if (hits.length > 1) throw new Error(`“${ref}” matches ${hits.length} notes. Add more characters to the ID.`);
     const note = hits[0], target = file(root, page), notes = readStatus(root, page);
     if (status === 'open') delete notes[note.id];
     else notes[note.id] = { status, ...(String(reply).trim() && { reply: String(reply).trim().slice(0, 2000) }), by: String(by), at: new Date().toISOString() };

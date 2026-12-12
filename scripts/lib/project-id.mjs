@@ -1,5 +1,4 @@
 // A local routing check. No project path is exposed to the client.
-import { msg } from './i18n.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,8 +17,8 @@ export function hasPluginConfigured(dir) {
 
 export function verifyProject(cfg, actual, required = hasPluginConfigured(cfg.dir)) {
     if (actual ? actual !== projectId(cfg.dir) : required) {
-        const issue = actual ? msg('project.wrong') : msg('project.unknown');
-        throw new Error(msg('project.check', cfg.url, issue));
+        const issue = actual ? 'a different project is using this address' : 'cannot verify the project (restart Vite with the current CoSight plugin)';
+        throw new Error(`${cfg.url}: ${issue}. Check video-kit.json or choose another port.`);
     }
 }
 

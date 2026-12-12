@@ -1,4 +1,4 @@
-import { msg, withLanguage, UI_FILES } from './scripts/lib/i18n.mjs';
+import { msg, withReviewLanguage, UI_FILES } from './scripts/lib/i18n.mjs';
 /**
  * Vite plugin of the video kit: lets the review page (vk review) save its notes into the project, where the agent
  * reads them with `vk notes`. Add it to a project's vite.config:
@@ -35,7 +35,7 @@ import { stemsResponse } from './scripts/lib/review-stems.mjs';
 import { thumbsMiddleware, thumbsFileGuard } from './scripts/lib/review-thumbs.mjs';
 import { TREE_PREFIX, treeHost, treesServable } from './scripts/lib/tree-server.mjs';
 import { checkpointOf, createCheckpoint } from './scripts/lib/trees.mjs';
-import { diffStatus, startDiff, describeChange } from './scripts/lib/diff-job.mjs';
+import { diffStatus, startDiff } from './scripts/lib/diff-job.mjs';
 
 const TEMPLATES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'templates');
 const HOSTED_UI = new Map();
@@ -242,7 +242,7 @@ export default function videoKit() {
                     res.writeHead(409, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
                     return res.end('Wrong CoSight project. Open the current link from vk review.');
                 }
-                withLanguage(req.headers['x-vk-language'], next);
+                withReviewLanguage(req.headers['x-vk-language'], next);
             });
             // Other versions of the film, on this origin, for the review page's compare view.
             server.middlewares.use(treeHost(server).middleware);
@@ -258,9 +258,6 @@ export default function videoKit() {
                     const cfg = loadConfig({ project: server.config.root, query: page, ...(params.has('speed') && { speed: params.get('speed') }) });
                     if (req.method === 'POST') startDiff(cfg, page, round, { kit: path.dirname(fileURLToPath(import.meta.url)) });
                     const state = diffStatus(cfg, page, round, round > 1 ? notesWithStatus(server.config.root, page, round - 1) : []);
-                    for (const hunk of state.diff?.hunks || []) {
-                        for (const detail of hunk.details || []) detail.what = describeChange(detail);
-                    }
                     send(200, state);
                 } catch (error) {
                     send(error.status || 400, { error: error.message });

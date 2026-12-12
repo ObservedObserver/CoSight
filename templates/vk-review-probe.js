@@ -27,7 +27,7 @@ const msg = window.__vkReviewMessage || ((key, ...args) => ({ key, args }));
 const problems = [];
 async function load(table, key) {
     if (!table[key]) return null;
-    try { return await table[key](); } catch (e) { problems.push(key.replace(/^\//, '') + msg('probe.load') + (e?.message || e)); return null; }
+    try { return await table[key](); } catch (e) { problems.push(msg('probe.load', rel(key), e?.message || e)); return null; }
 }
 const num = v => typeof v === 'number' && Number.isFinite(v);
 const plain = s => String(s ?? '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
@@ -38,7 +38,7 @@ async function build() {
     if (!d) return { ok: false, reason: msg('probe.director') };
     const film = await load(core, LAYOUT.film);
     const shots = Array.isArray(film?.SHOTS) ? film.SHOTS.filter(s => s && num(s.from) && num(s.to) && s.to > s.from) : [];
-    if (!shots.length) return { ok: false, reason: rel(LAYOUT.film) + msg('probe.shots') };
+    if (!shots.length) return { ok: false, reason: msg('probe.shots', rel(LAYOUT.film)) };
     // Is this composition that film? Its cut points are the shot starts, and it is as long as the shot list.
     const duration = num(d.duration) ? d.duration : d.totalFrames / d.fps - (d.lead || 0);
     const mine = shots.slice(1).map(s => s.from), cuts = d.cuts || [];

@@ -18,37 +18,37 @@ const ok = name => { passed++; console.log('ok  ' + name); };
 try {
     save({ edit: { type: 'text', track: 'subs', id: 'sub-3', from: '旧字幕', to: ' 新字幕 ', source: 'src/subs_zh.json', junk: 1 } });
     assert.deepEqual(stored().edit, { type: 'text', track: 'subs', id: 'sub-3', from: '旧字幕', to: '新字幕', source: 'src/subs_zh.json' });
-    assert.equal(editLine(stored()), '编辑提案 · 改文字 · 字幕 sub-3 (src/subs_zh.json)：「旧字幕」→「新字幕」');
-    refuses({ edit: { type: 'text', track: 'subs', id: 'sub-3', from: '一样', to: '一样' } }, /一样/);
-    refuses({ edit: { type: 'text', track: 'subs', from: 'a', to: 'b' } }, /track 和 id/);
+    assert.equal(editLine(stored()), 'Proposed edit · Text · Subtitles sub-3 (src/subs_zh.json): “旧字幕” → “新字幕”');
+    refuses({ edit: { type: 'text', track: 'subs', id: 'sub-3', from: '一样', to: '一样' } }, /matches the original/);
+    refuses({ edit: { type: 'text', track: 'subs', from: 'a', to: 'b' } }, /track and id/);
     ok('text proposals keep only known fields, trim, and refuse a no-op');
 
     save({ to: 20, edit: { type: 'timing', track: 'shots', id: 's1_01', end: { from: 91.88, to: 83.9 } } });
-    assert.equal(editLine(stored()), '编辑提案 · 调时间 · 镜头 s1_01：终点 01:31.88 → 01:23.90（−7.98 秒）');
+    assert.equal(editLine(stored()), 'Proposed edit · Timing · Shots s1_01: End 01:31.88 → 01:23.90 (−7.98 s)');
     save({ edit: { type: 'timing', track: 'shots', id: 's1_01', start: { from: 53.08, to: 53.5 }, end: { from: 91.88, to: 92 } } });
-    assert.match(editLine(stored()), /起点 00:53.08 → 00:53.50（\+0.42 秒），终点 01:31.88 → 01:32.00（\+0.12 秒）/);
-    refuses({ edit: { type: 'timing', track: 'shots', id: 's1_01' } }, /起点或终点/);
-    refuses({ edit: { type: 'timing', track: 'shots', id: 's1_01', start: { from: 5, to: 5 } } }, /不同的 from 和 to/);
-    refuses({ edit: { type: 'timing', track: 'shots', id: 's1_01', start: { from: 5, to: 9 }, end: { from: 8, to: 7 } } }, /起点要在终点之前/);
+    assert.match(editLine(stored()), /Start 00:53.08 → 00:53.50 \(\+0.42 s\), End 01:31.88 → 01:32.00 \(\+0.12 s\)/);
+    refuses({ edit: { type: 'timing', track: 'shots', id: 's1_01' } }, /start or end/);
+    refuses({ edit: { type: 'timing', track: 'shots', id: 's1_01', start: { from: 5, to: 5 } } }, /different from and to/);
+    refuses({ edit: { type: 'timing', track: 'shots', id: 's1_01', start: { from: 5, to: 9 }, end: { from: 8, to: 7 } } }, /Start must precede end/);
     ok('timing proposals need a real move and a start before the end');
 
     save({ edit: { type: 'gap', after: 's1-01', delta: 0.3004 } });
     assert.equal(stored().edit.delta, 0.3);
-    assert.equal(editLine(stored()), '编辑提案 · 停顿 · 配音 s1-01 之后 +0.3 秒');
+    assert.equal(editLine(stored()), 'Proposed edit · Pause after voice line s1-01 · +0.3 s');
     refuses({ edit: { type: 'gap', after: 's1-01', delta: 0 } }, /delta/);
     refuses({ edit: { type: 'gap', after: 's1-01', delta: 11 } }, /delta/);
     ok('gap proposals are rounded and bounded');
 
     save({ t: 70, to: 85, edit: { type: 'gain', track: 'music', db: -3 } });
-    assert.equal(editLine(stored()), '编辑提案 · 音量 · 配乐 在 01:10.00–01:25.00 −3 dB');
-    refuses({ edit: { type: 'gain', track: 'music', db: -3 } }, /一段时间/);
-    refuses({ t: 1, to: 2, edit: { type: 'gain', track: 'sfx', db: -3 } }, /music 或 voice/);
+    assert.equal(editLine(stored()), 'Proposed edit · Volume · Music at 01:10.00–01:25.00 −3 dB');
+    refuses({ edit: { type: 'gain', track: 'music', db: -3 } }, /time range/);
+    refuses({ t: 1, to: 2, edit: { type: 'gain', track: 'sfx', db: -3 } }, /music or voice/);
     refuses({ t: 1, to: 2, edit: { type: 'gain', track: 'music', db: 30 } }, /dB/);
-    refuses({ edit: { type: 'rotate' } }, /不认识/);
+    refuses({ edit: { type: 'rotate' } }, /Unknown edit type/);
     ok('gain proposals need a stretch, a known track and a sane level');
 
     const before = readNotes(dir, page, 0).length;
-    assert.throws(() => applyNotes(dir, { page, round: 0, action: 'append', notes: [{ id: 'e1', t: 10, text: '提案', edit: { type: 'text', track: 'subs', id: 'sub-3', from: '旧字幕', to: '别的' } }] }), /ID 已用于其他内容/);
+    assert.throws(() => applyNotes(dir, { page, round: 0, action: 'append', notes: [{ id: 'e1', t: 10, text: '提案', edit: { type: 'text', track: 'subs', id: 'sub-3', from: '旧字幕', to: '别的' } }] }), /ID already used for different content/);
     assert.equal(readNotes(dir, page, 0).length, before);
     ok('a saved proposal cannot be silently replaced under the same id');
     console.log(passed + ' checks passed');

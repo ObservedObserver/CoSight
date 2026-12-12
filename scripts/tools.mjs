@@ -1,4 +1,4 @@
-import { msg, UI_FILES } from './lib/i18n.mjs';
+import { UI_FILES } from './lib/i18n.mjs';
 /**
  * vk review [--audio out/mix.wav] [--t 12]   write vk-review.html into the project and print its URL
  * vk notes [--clear]                         the notes the user saved on the review page (--clear archives them)
@@ -32,7 +32,7 @@ export async function review(args) {
     const cfg = loadConfig(args);
     if (args['refresh-ui']) {
         copyReviewTemplates(cfg.dir);
-        return console.log(msg('cli.refresh') + shown(path.join(cfg.dir, 'vk-review.html')));
+        return console.log('Review interface updated: ' + shown(path.join(cfg.dir, 'vk-review.html')));
     }
     const base = new URL(cfg.url);
     const get = async (p, method = 'GET') => {
@@ -46,7 +46,6 @@ export async function review(args) {
     const hosted = await get('/__vk/review', 'HEAD');
     if (hosted) verifyProject(cfg, hosted.headers.get(PROJECT_HEADER), hasPluginConfigured(cfg.dir) || hosted.headers.has('x-vk-review'));
     const q = new URLSearchParams({ page: new URLSearchParams(cfg.query).toString() });
-    if (args.lang) q.set('lang', args.lang);
     if (hosted?.headers.has(PROJECT_HEADER) || hasPluginConfigured(cfg.dir)) q.set('vkProject', projectId(cfg.dir));
     const pagePath = base.pathname.replace(/\/?$/, '/');
     if (pagePath !== '/') q.set('path', pagePath);
@@ -62,7 +61,7 @@ export async function review(args) {
         audioPath = abs;
         const rel = path.relative(cfg.dir, abs);
         const enc = (p) => p.split(path.sep).map(encodeURIComponent).join('/');
-        if (rel.startsWith('..')) console.error(msg('cli.externalAudio', abs));
+        if (rel.startsWith('..')) console.error(`warning: ${abs} is outside the project; the dev server may refuse to serve it (the review page will show an audio error and pause)`);
         q.set('audio', rel.startsWith('..') ? `/@fs${enc(abs)}` : `/${enc(rel)}`);
     }
     q.set('details', await buildReviewData(cfg, audioPath, { script: args.script ? String(args.script) : null }));
@@ -83,7 +82,7 @@ export async function review(args) {
                 pruneDiffs(cfg);
             }
         } catch (e) {
-            console.error(frozen ? msg('cli.cleanup') + e.message : msg('cli.noCheckpoint', e.message));
+            console.error(frozen ? 'note: could not clean up old checkpoints and comparisons: ' + e.message : `note: no checkpoint for this round (${e.message}). The next round cannot compare against it.`);
         }
     }
     if (args.blind) q.set('view', 'film');
@@ -105,7 +104,7 @@ export async function review(args) {
         if (!useHosted) copyReviewTemplates(cfg.dir);
         console.log(`${base.origin}${useHosted ? '/__vk/review' : '/vk-review.html'}?${q}`);
         const name = launchName(cfg.dir, base.port);
-        console.log(msg('cli.server', base.origin, name ? msg('cli.preview', name) : ''));
+        console.log(`note: nothing answers at ${base.origin}: start the dev server first (vk dev --detach${name ? `, or the editor's preview "${name}"` : ''}), and keep it running while the user reviews`);
         return;
     }
     // Server answered, but without the hosted UI header (either an older plugin before restart, or no plugin at all).
@@ -113,7 +112,7 @@ export async function review(args) {
     console.log(`${base.origin}/vk-review.html?${q}`);
     if (!args.blind) {
         const r = await get('/__vk/notes');
-        if (!r || !/json/.test(r.headers.get('content-type') || '')) console.log(msg('cli.local'));
+        if (!r || !/json/.test(r.headers.get('content-type') || '')) console.log('note: notes written on the page stay in the browser here; add the kit\'s Vite plugin to the project to read them with `vk notes` (README.md, Use an existing project)');
     }
 }
 
@@ -130,17 +129,17 @@ function launchName(dir, port) {
 export async function notes(args) {
     const cfg = loadConfig(args);
     if (args.import) {
-        if (args.clear) throw new Error(msg('cli.importClear'));
+        if (args.clear) throw new Error('Cannot use --import with --clear');
         const batch = JSON.parse(fs.readFileSync(args.import, 'utf8'));
-        if (typeof batch.role !== 'string' || !batch.role.trim()) throw new Error(msg('cli.role'));
+        if (typeof batch.role !== 'string' || !batch.role.trim()) throw new Error('Agent notes require a role');
         const result = await withReviewLock(cfg.dir, () => applyNotes(cfg.dir, { ...batch, action: 'append' }));
-        return console.log('R' + batch.round + ' · ' + batch.role + msg('cli.added') + result.changed + msg('cli.notes') + shown(reviewerFile(cfg.dir, batch.page, batch.round, batch.role.trim())));
+        return console.log('R' + batch.round + ' · ' + batch.role + ' · Added ' + result.changed + ' · ' + shown(reviewerFile(cfg.dir, batch.page, batch.round, batch.role.trim())));
     }
     if (args.resolve) {
-        if (!args.as) throw new Error(msg('cli.resolve') + Object.keys(STATUSES).join('|'));
+        if (!args.as) throw new Error('--resolve requires --as ' + Object.keys(STATUSES).join('|'));
         const page = new URLSearchParams(cfg.query).toString();
         const { note, resolution } = await withReviewLock(cfg.dir, () => resolveNote(cfg.dir, page, String(args.resolve), { status: String(args.as), reply: args.reply ? String(args.reply) : '', by: args.by ? String(args.by) : 'agent' }));
-        return console.log(`${note.id.slice(0, 8)} · R${note.round ?? 0} ${tc(note.t)} → ${resolution ? STATUSES[resolution.status] + (resolution.reply ? ' · ' + resolution.reply : '') : msg('status.pending')}`);
+        return console.log(`${note.id.slice(0, 8)} · R${note.round ?? 0} ${tc(note.t)} → ${resolution ? STATUSES[resolution.status] + (resolution.reply ? ' · ' + resolution.reply : '') : STATUSES.open}`);
     }
     if (args.clear) return withReviewLock(cfg.dir, () => listNotes(cfg, args));
     return listNotes(cfg, args);
@@ -148,16 +147,16 @@ export async function notes(args) {
 
 /** One line saying where a note points: the shot and voice line under it, a chosen clip, a box on the picture. */
 export function anchorLine(n) {
-    const parts = [], c = n.ctx || {}, quote = (s, max = 40) => msg('label.quote', s.length > max ? s.slice(0, max) + '…' : s);
-    const kinds = { shot: msg('track.shot'), voice: msg('track.voice'), chapter: msg('track.chapter'), text: msg('track.text'), marker: msg('track.arrangement') };
+    const parts = [], c = n.ctx || {}, quote = (s, max = 40) => `“${s.length > max ? s.slice(0, max) + '…' : s}”`;
+    const kinds = { shot: 'Shot', voice: 'Voice', chapter: 'Chapter', text: 'Text layer', marker: 'Music cues' };
     const same = x => c.target && x && c.target.id === x.id;
-    if (c.target) parts.push(msg('anchor.target', kinds[c.target.kind] || msg('clip'), c.target.id || '', c.target.label && c.target.label !== c.target.id ? ' ' + quote(c.target.label) : '', c.target.source ? ' (' + c.target.source + ')' : '').trim());
-    if (c.shot && !same(c.shot)) parts.push(msg('anchor.shot', c.shot.id, c.shot.source ? ' (' + c.shot.source + ')' : ''));
-    if (c.voice && !same(c.voice)) parts.push(msg('anchor.voice', c.voice.id, c.voice.text ? ' ' + quote(c.voice.text) : ''));
-    if (c.chapter) parts.push(msg('anchor.chapter') + quote(c.chapter));
+    if (c.target) parts.push(`Target: ${kinds[c.target.kind || c.target.track] || 'Clip'} ${c.target.id || ''}${c.target.label && c.target.label !== c.target.id ? ' ' + quote(c.target.label) : ''}${c.target.source ? ' (' + c.target.source + ')' : ''}`.trim());
+    if (c.shot && !same(c.shot)) parts.push(`Shot ${c.shot.id}${c.shot.source ? ' (' + c.shot.source + ')' : ''}`);
+    if (c.voice && !same(c.voice)) parts.push(`Voice ${c.voice.id}${c.voice.text ? ' ' + quote(c.voice.text) : ''}`);
+    if (c.chapter) parts.push('Chapter ' + quote(c.chapter));
     if (n.region) {
         const r = n.region, pct = v => Math.round(v * 100);
-        parts.push(msg('anchor.region', pct(r.x), pct(r.x + r.w), pct(r.y), pct(r.y + r.h), r.el?.text ? ' ' + quote(r.el.text) : '', r.el?.comp ? ' <' + r.el.comp + '>' : ''));
+        parts.push(`Region x ${pct(r.x)}–${pct(r.x + r.w)}% y ${pct(r.y)}–${pct(r.y + r.h)}%${r.el?.text ? ' ' + quote(r.el.text) : ''}${r.el?.comp ? ' <' + r.el.comp + '>' : ''}`);
     }
     return parts.join(' · ');
 }
@@ -165,16 +164,16 @@ export function anchorLine(n) {
 /** The proposed change a note carries, spelled out for whoever applies it. */
 export function editLine(n) {
     const e = n.edit; if (!e) return '';
-    const kinds = { shots: msg('track.shot'), voice: msg('track.voice'), chapters: msg('track.chapter'), subs: msg('track.subs'), headlines: msg('track.headlines'), annotations: msg('track.annotations'), music: msg('track.music') };
+    const kinds = { shots: 'Shots', voice: 'Voice', chapters: 'Chapters', subs: 'Subtitles', headlines: 'Titles', annotations: 'Annotations', music: 'Music' };
     const what = `${kinds[e.track] || e.track || ''} ${e.id || ''}`.trim();
     const signed = (v, unit) => (v > 0 ? '+' : '−') + Math.abs(v) + ' ' + unit;
     const file = e.source ? ` (${e.source})` : '';
-    if (e.type === 'text') return msg('proposal.text', what, file, e.from, e.to);
-    if (e.type === 'timing') return msg('proposal.timing', what, file) + [[msg('edit.start'), e.start], [msg('edit.end'), e.end]].filter(([, v]) => v)
-        .map(([name, v]) => `${name} ${tc(v.from)} → ${tc(v.to)}（${signed(Math.round((v.to - v.from) * 1000) / 1000, msg('unit.seconds'))}）`).join('，');
-    if (e.type === 'gap') return msg('proposal.gap', e.after, signed(e.delta, msg('unit.seconds')));
-    if (e.type === 'gain') return msg('proposal.gain', kinds[e.track] || e.track, tc(n.t), tc(n.to), signed(e.db, 'dB'));
-    return msg('proposal.json') + JSON.stringify(e);
+    if (e.type === 'text') return `Proposed edit · Text · ${what}${file}: “${e.from}” → “${e.to}”`;
+    if (e.type === 'timing') return `Proposed edit · Timing · ${what}${file}: ` + [['Start', e.start], ['End', e.end]].filter(([, v]) => v)
+        .map(([name, v]) => `${name} ${tc(v.from)} → ${tc(v.to)} (${signed(Math.round((v.to - v.from) * 1000) / 1000, 's')})`).join(', ');
+    if (e.type === 'gap') return `Proposed edit · Pause after voice line ${e.after} · ${signed(e.delta, 's')}`;
+    if (e.type === 'gain') return `Proposed edit · Volume · ${kinds[e.track] || e.track} at ${tc(n.t)}–${tc(n.to)} ${signed(e.db, 'dB')}`;
+    return 'Proposed edit · ' + JSON.stringify(e);
 }
 
 function listNotes(cfg, args) {
@@ -184,16 +183,16 @@ function listNotes(cfg, args) {
     if (!all.length) {
         if (args.json) return console.log('[]');
         const page = new URLSearchParams(cfg.query).toString();
-        return console.log(msg('cli.noNotes', current(page), stored.length ? msg('cli.history') : ''));
+        return console.log(`review notes: none saved · Current R${current(page)}${stored.length ? ' · Use vk notes --history for past notes' : ''}`);
     }
     const pages = [...new Set(all.map((n) => n.page))];
     const lines = [];
     for (const p of pages) {
-        lines.push(msg('cli.round', p || msg('cli.defaultCut'), current(p)));
+        lines.push(`[${p || 'default cut'} · Current R${current(p)}]`);
         const status = readStatus(cfg.dir, p);
         for (const n of all.filter((x) => x.page === p).sort((a, b) => a.t - b.t)) {
             const done = status[n.id];
-            lines.push(`[R${n.round ?? 0}] ${tc(n.t)}${n.to ? '–' + tc(n.to) : ''}  ${n.text.replace(/\s*\n\s*/g, ' / ')}  [${n.role || msg('notes.me')}]  #${n.id.slice(0, 8)}${done ? '  → ' + STATUSES[done.status] + (done.reply ? msg('label.separator') + done.reply : '') : ''}`);
+            lines.push(`[R${n.round ?? 0}] ${tc(n.t)}${n.to ? '–' + tc(n.to) : ''}  ${n.text.replace(/\s*\n\s*/g, ' / ')}  [${n.role || 'Me'}]  #${n.id.slice(0, 8)}${done ? '  → ' + STATUSES[done.status] + (done.reply ? ': ' + done.reply : '') : ''}`);
             const where = anchorLine(n);
             if (where) lines.push('       ' + where);
             if (n.edit) lines.push('       ' + editLine(n));
@@ -201,35 +200,35 @@ function listNotes(cfg, args) {
     }
     if (args.json) return console.log(JSON.stringify(all.map(n => ({ ...n, ...(readStatus(cfg.dir, n.page)[n.id] && { resolution: readStatus(cfg.dir, n.page)[n.id] }) })), null, 1));
     const open = all.filter(n => !readStatus(cfg.dir, n.page)[n.id]).length;
-    console.log(msg('cli.notesHeader', all.length, pages.length === 1 && pages[0] ? ` (${pages[0]})` : '', open ? msg('cli.open', open) : msg('cli.answered'), lines.join('\n')));
+    console.log(`review notes: ${all.length}${pages.length === 1 && pages[0] ? ` (${pages[0]})` : ''}, film time, note and reviewer. # marks the note ID${open ? `. Unanswered: ${open}. Run vk notes --resolve <id> --as done|declined|question [--reply "…"] for each note.` : '. All answered.'}\n${lines.join('\n')}`);
     if (args.clear) {
         for (const page of pages) startRound(cfg.dir, page, null, true);
-        console.log(msg('cli.archived'));
+        console.log('archived to the previous review rounds; the page starts empty again');
     }
 }
 
 /**
  * The user's own voice takes for this cut. Times are finished-film seconds; each WAV starts at its `start`.
- * The page only records and marks (新录 / 留用 / 删除); merging into the film is the agent's decision, recorded with --decide.
+ * The page only records and marks (new / keep / discard); merging into the film is the agent's decision, recorded with --decide.
  */
 export async function takes(args) {
     const cfg = loadConfig(args);
     const page = new URLSearchParams(cfg.query).toString();
-    const status = t => (t.decision ? `agent:${t.decision.status}` : { new: msg('record.new'), keep: msg('take.keep'), discarded: msg('take.deleted') }[t.status] || t.status);
+    const status = t => (t.decision ? `agent:${t.decision.status}` : { new: 'New', keep: 'Keep', discarded: 'Deleted' }[t.status] || t.status);
     if (args.decide) {
-        if (!args.as) throw new Error(msg('cli.decide'));
+        if (!args.as) throw new Error('--decide requires --as merged|rejected|pending');
         const take = await withReviewLock(cfg.dir, () => decideTake(cfg.dir, page, String(args.decide), { status: String(args.as), note: args.note ? String(args.note) : '', by: args.by ? String(args.by) : 'agent' }));
         return console.log(`${take.id} → ${take.decision.status}${take.decision.note ? ' · ' + take.decision.note : ''}`);
     }
     if (args.purge) {
         const n = await withReviewLock(cfg.dir, () => purgeDiscarded(cfg.dir, page));
-        return console.log(msg('cli.purged', n));
+        return console.log(`Discarded takes deleted: ${n}`);
     }
     const index = readTakes(cfg.dir, page);
     if (args.place) {
         // A film-clock track: silence everywhere except the chosen takes, each at its own start (later ids win on overlap).
         const ids = String(args.place).split(',').map(s => s.trim()).filter(Boolean);
-        const chosen = ids.map(id => index.takes.find(t => t.id === id || t.id.endsWith(id)) || (() => { throw new Error(msg('cli.noTake') + id); })());
+        const chosen = ids.map(id => index.takes.find(t => t.id === id || t.id.endsWith(id)) || (() => { throw new Error('Take not found: ' + id); })());
         const out = path.resolve(String(args.out || path.join('out', 'voice-takes.wav')));
         fs.mkdirSync(path.dirname(out), { recursive: true });
         const { ffmpeg } = deps(cfg.dir);
@@ -239,25 +238,25 @@ export async function takes(args) {
             ';' + chosen.map((_, i) => `[a${i}]`).join('') + `amix=inputs=${chosen.length}:normalize=0:dropout_transition=0[m]`;
         const { execFileSync } = await import('node:child_process');
         execFileSync(ffmpeg, ['-y', '-v', 'error', ...inputs, '-filter_complex', filter, '-map', '[m]', '-ac', '1', '-c:a', 'pcm_s24le', out]);
-        return console.log(msg('cli.placed', chosen.length, shown(out)));
+        return console.log(`Takes placed on the film clock: ${chosen.length} → ${shown(out)} (silence elsewhere, overlapping takes are summed, so pick one per range)`);
     }
     const rows = (args.all ? index.takes : index.takes.filter(t => t.status !== 'discarded')).sort((a, b) => a.start - b.start);
     if (!rows.length) {
         const others = readAllTakes(cfg.dir).filter(x => x.page !== page && x.takes.length);
-        return console.log(msg('cli.noTakes', page || msg('cli.defaultCut'), others.length ? msg('cli.otherCuts') + others.map(x => x.page).join(', ') : ''));
+        return console.log(`voice takes: none for ${page || 'default cut'}${others.length ? ' · Other cuts with takes: ' + others.map(x => x.page).join(', ') : ''}`);
     }
     const lines = rows.map(t => {
         const said = (t.lines || []).map(l => l.text).join(' ');
-        return `${t.id}  ${tc(t.start)}–${tc(t.end)}  ${t.duration.toFixed(1)}s  [${status(t)}]  ${said ? said.slice(0, 60) + (said.length > 60 ? '…' : '') : msg('cli.noLines')}`;
+        return `${t.id}  ${tc(t.start)}–${tc(t.end)}  ${t.duration.toFixed(1)}s  [${status(t)}]  ${said ? said.slice(0, 60) + (said.length > 60 ? '…' : '') : '(No script)'}`;
     });
-    console.log(msg('cli.takes', rows.length, page, shown(path.join(takesDir(cfg.dir, page), 'takes.json')), lines.join('\n')));
+    console.log(`voice takes: ${rows.length} (${page}), film time · status · script · index ${shown(path.join(takesDir(cfg.dir, page), 'takes.json'))}\n${lines.join('\n')}`);
 }
 
 export async function bench(args) {
     const cfg = loadConfig(args);
     const { chromium } = deps(cfg.dir);
     const others = otherRenders(cfg);
-    if (others.length) console.log(msg('bench.busy', others.join('\n  ')));
+    if (others.length) console.log(`note: other renders are running, so these numbers will be low:\n  ${others.join('\n  ')}`);
     const browser = await launch(chromium);
     try {
         const { info, srcFps } = await probeClock(browser, cfg, { outFps: cfg.fps ?? null });
@@ -303,15 +302,15 @@ export async function bench(args) {
         const best = Math.max(...Object.values(rates));
         const rec = [1, 3, 5].find((k) => rates[k] >= 0.85 * best);
         console.log(
-            msg('bench.time', t.toFixed(1), info.size.join('x'), (timing.step / n).toFixed(1), (timing.cap / n).toFixed(1)) +
-                msg('bench.result', [1, 3, 5].map((k) => rates[k].toFixed(1)).join(' / '), Math.round(info.glCoverage * 100), rec)
+            `bench at ${t.toFixed(1)}s, ${info.size.join('x')}: step ${(timing.step / n).toFixed(1)} ms + capture ${(timing.cap / n).toFixed(1)} ms per frame · ` +
+                `pages 1/3/5 → ${[1, 3, 5].map((k) => rates[k].toFixed(1)).join(' / ')} fps total (no encoding) · WebGL covers ${Math.round(info.glCoverage * 100)}% → workers ${rec}`
         );
         if (args.save) {
             const file = path.join(cfg.dir, 'video-kit.json');
             const own = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
             own.workers = rec;
             fs.writeFileSync(file, `${JSON.stringify(own, null, 2)}\n`);
-            console.log(msg('bench.saved', rec, shown(file)));
+            console.log(`saved workers=${rec} to ${shown(file)}`);
         }
     } finally {
         await browser.close();

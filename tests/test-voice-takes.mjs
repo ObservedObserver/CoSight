@@ -26,7 +26,7 @@ assert.equal(a.end, 4.3); assert.equal(a.duration, 3.5); assert.equal(a.round, 2
 assert.deepEqual(a.lines.map(l => l.text), ['第一句', '第二句']);
 assert.equal(a.script, 'out/captions-v5.srt');
 assert.ok(fs.existsSync(takeFile(root, a)));
-assert.throws(() => saveTake(root, page, wav(0.1), { start: 1 }), /太短/);
+assert.throws(() => saveTake(root, page, wav(0.1), { start: 1 }), /too short/);
 assert.throws(() => saveTake(root, page, wav(1), { start: -1 }), /start/);
 
 // Deleting moves the WAV to trash/, restoring brings it back.

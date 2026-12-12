@@ -1,4 +1,4 @@
-// Shared by the review UI, CLI and Vite plugin. Keep locale selection out of film queries.
+// Shared by the review UI and Vite plugin. Keep locale selection out of film queries.
 import en from './vk-review-en.mjs';
 import zh from './vk-review-zh.mjs';
 

@@ -66,7 +66,7 @@ export function prompterScript(cfg, audioPath, explicit) {
     const given = explicit || cfg.prompter || cfg.review?.prompter;
     if (given) {
         const file = path.resolve(cfg.dir, given);
-        if (!fs.existsSync(file)) throw Object.assign(new Error(translate('zh', 'data.scriptMissing', given)), { missingScript: given });
+        if (!fs.existsSync(file)) throw Object.assign(new Error(translate('en', 'data.scriptMissing', given)), { missingScript: given });
         return { source: path.relative(cfg.dir, file), lines: read(file) };
     }
     const dirs = [...new Set([audioPath && path.dirname(audioPath), path.join(cfg.dir, 'out')].filter(Boolean))].filter(d => fs.existsSync(d));
@@ -83,7 +83,7 @@ export function prompterScript(cfg, audioPath, explicit) {
 
 export async function buildReviewData(cfg, audioPath, { script } = {}) {
     // Backward-compatible display strings in the stored data have a fixed language.
-    const legacy = (key, ...args) => translate('zh', key, ...args);
+    const legacy = (key, ...args) => translate('en', key, ...args);
     const profiles = cfg.review?.profiles || [];
     const profile = profiles.find(p => audioPath && path.resolve(cfg.dir, p.audio) === audioPath &&
         Object.entries(p.query || {}).every(([k, v]) => String(cfg.query[k] ?? '') === String(v)));

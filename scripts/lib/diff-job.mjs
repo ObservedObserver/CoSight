@@ -177,7 +177,12 @@ export async function computeDiff(cfg, a, b, { force = false, lanes = null, log 
 export function withNotes(cfg, diff, notes) {
     const media = (audio) => (audio?.file ? '/.video-kit/checkpoints/' + audio.file.split('/').map(encodeURIComponent).join('/') : null);
     const { checks, hunks } = checkNotes(diff.hunks, notes, diff.align, { tracks: diff.anchorsA || {} });
+    // Older checkpoints contain Chinese labels. Format them for this reader without changing the cache.
+    for (const hunk of hunks) {
+        if (hunk.details) hunk.details = hunk.details.map(d => ({ ...d, what: describeChange(d) }));
+    }
     const { anchorsA, ...rest } = diff;
+    if (diff.structured?.reason) rest.structured = { ...diff.structured, reason: describeProbeFailure(diff.structured.reason) };
     // the notes the change points answer, enough of each to name it beside the change
     const cited = new Set(hunks.flatMap((h) => h.notes));
     const named = Object.fromEntries((notes || []).filter((n) => cited.has(n.id)).map((n) => [n.id, { t: n.t, text: String(n.text || '').replace(/\s+/g, ' ').slice(0, 80), status: n.resolution?.status || 'open' }]));
@@ -235,18 +240,29 @@ export function pruneDiffs(cfg) {
     return n;
 }
 
+// Recognize only diagnostics from older caches. Keep file names and project errors intact.
+function describeProbeFailure(reason) {
+    if (reason === '预览服务没有时间线探针（kit 插件未接入或需要重启）') return msg('probe.missing');
+    if (reason === '这条剪辑没有可读的镜头表') return msg('probe.unreadable');
+    if (reason === '页面没有 __director') return msg('probe.director');
+    const wrongCut = /^这条剪辑不是 (.+) 的镜头表（切点或总长不同）$/.exec(reason);
+    if (wrongCut) return msg('probe.wrongCut', wrongCut[1]);
+    const missing = /^(.+)(?: 没有导出 SHOTS|\[object Object\])$/.exec(reason);
+    return missing ? msg('probe.shots', missing[1]) : reason;
+}
+
 // Checkpoints and --json keep the original schema. Only format CoSight's descriptions
 // for display, leaving before/after text, paths and reviewer input untouched.
-export function describeChange(d) {
+function describeChange(d) {
     const { kind, track, before, after, delta, db, what } = d;
     if (kind === 'timing' && Number.isFinite(delta)) {
         const key = track === 'voice' ? (delta > 0 ? 'change.voiceLong' : 'change.voiceShort')
             : (delta > 0 ? 'change.shotLong' : 'change.shotShort');
         return msg(key, Math.abs(delta).toFixed(2));
     }
-    if (kind === 'shots') return msg(d.a ? (d.ids ? 'change.removed' : 'change.replaced') : 'change.added');
+    if (kind === 'shots') return msg(d.a ? (what === 'Section removed' || what === '删掉的一段' ? 'change.removed' : 'change.replaced') : 'change.added');
     if (kind === 'audio') {
-        if (what === '这一段声音不同' || !db) return msg('change.audio');
+        if (what === 'Audio changed' || what === '这一段声音不同' || !db) return msg('change.audio');
         return msg(db > 0 ? 'change.louder' : 'change.quieter', Math.abs(db));
     }
     if (kind === 'voice') {

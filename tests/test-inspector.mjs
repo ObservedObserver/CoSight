@@ -51,7 +51,7 @@ try {
     ok('all audio waveforms are decoded', clips.every(c => c.wave.peaks.length > 0));
     const mismatchFile = await buildReviewData({ ...cfg, speed: 1 }, path.join(dir, 'mix.wav'));
     const mismatch = JSON.parse(fs.readFileSync(path.join(dir, mismatchFile)));
-    ok('speed mismatch hides misleading segments', mismatch.tracks.length === 0 && mismatch.warnings.some(s => s.includes('速度不一致')));
+    ok('speed mismatch hides misleading segments', mismatch.tracks.length === 0 && mismatch.warningMessages.some(([key]) => key === 'data.speed'));
     const missing = await buildReviewData(cfg, path.join(dir, 'other.wav'));
     ok('unknown mixes do not borrow another mix’s segments', JSON.parse(fs.readFileSync(path.join(dir, missing))).tracks.length === 0);
     for (const name of UI_FILES) fs.copyFileSync(path.join(kit, 'templates', name), path.join(dir, name));

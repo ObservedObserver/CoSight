@@ -11,7 +11,6 @@
  * One summary line, then one line per problem; exits 2 when there is any. No MP4 is written: this is the check to
  * run on a draft before showing it, in place of rendering a final and running blackdetect on it.
  */
-import { msg } from './lib/i18n.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +27,7 @@ function thumbs(ffmpeg, each) {
         pend = pend.length ? Buffer.concat([pend, d]) : d;
         for (; pend.length >= TW * TH; pend = pend.subarray(TW * TH)) each(pend.subarray(0, TW * TH));
     });
-    const done = new Promise((res, rej) => ff.on('close', (c) => (c === 0 ? res() : rej(new Error(msg('check.ffmpeg', c))))));
+    const done = new Promise((res, rej) => ff.on('close', (c) => (c === 0 ? res() : rej(new Error(`ffmpeg exited ${c}`)))));
     return {
         write: async (buf) => {
             if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once('drain', r));
@@ -69,14 +68,14 @@ export default async function check(args) {
     const { chromium, ffmpeg } = deps(cfg.dir);
     const rate = Number(args.fps ?? 5);
     const minS = Number(args.min ?? 1);
-    if (!(rate > 0 && rate <= 60)) throw new Error(msg('check.fps', args.fps));
+    if (!(rate > 0 && rate <= 60)) throw new Error(`--fps must be between 0 and 60 (got ${args.fps})`);
     const t0 = Date.now();
     const browser = await launch(chromium);
     try {
         const { info, outFps, srcFps } = await probeClock(browser, cfg, { outFps: rate });
         const from = Math.round((args.from !== undefined ? parseTime(args.from, '--from') : 0) * outFps);
         const to = Math.min(info.total, args.to !== undefined ? Math.round(parseTime(args.to, '--to') * outFps) : info.total);
-        if (!(from >= 0 && from < to)) throw new Error(msg('check.range', (info.total / outFps).toFixed(2)));
+        if (!(from >= 0 && from < to)) throw new Error(`empty range (film is ${(info.total / outFps).toFixed(2)} s)`);
         const pre = info.pure || cfg.preroll === 0 ? 0 : Math.round(cfg.preroll * srcFps);
         const lanes = Math.max(1, Math.min(pickWorkers(cfg, info).n, Math.ceil((to - from) / (10 * rate))));
         const errors = new Map(); // text → { t (film s), n }
@@ -119,7 +118,7 @@ export default async function check(args) {
         );
 
         const problems = [];
-        for (const [text, e] of [...errors].sort((x, y) => x[1].t - y[1].t)) problems.push(msg('check.error', tc(e.t), e.n > 1 ? ` (×${e.n})` : '', text));
+        for (const [text, e] of [...errors].sort((x, y) => x[1].t - y[1].t)) problems.push(`error at ${tc(e.t)}${e.n > 1 ? ` (×${e.n})` : ''}: ${text}`);
         for (let i = 0; i < verdict.length; ) {
             if (!verdict[i]) {
                 i++;
@@ -129,22 +128,22 @@ export default async function check(args) {
             let black = true;
             for (; j < verdict.length && verdict[j]; j++) black &&= verdict[j] === 'black';
             const len = (j - i) / outFps;
-            if (len >= minS) problems.push(`${black ? msg('check.black') : msg('check.blank')} ${tc((from + i) / outFps)}–${tc((from + j) / outFps)} (${len.toFixed(1)} s)`);
+            if (len >= minS) problems.push(`${black ? 'black' : 'blank stage'} ${tc((from + i) / outFps)}–${tc((from + j) / outFps)} (${len.toFixed(1)} s)`);
             i = j;
         }
         if (args.audio) {
             const p = [path.resolve(String(args.audio)), path.resolve(cfg.dir, String(args.audio))].find((x) => fs.existsSync(x));
-            if (!p) throw new Error(msg('check.audio', args.audio));
+            if (!p) throw new Error(`--audio ${args.audio}: no such file`);
             const d = await duration(ffmpeg, p);
             const film = info.total / outFps;
-            if (d !== null && Math.abs(d - film) > 0.5) problems.push(msg('check.length', tc(d), tc(film), d > film ? msg('check.cut') : msg('check.silent')));
+            if (d !== null && Math.abs(d - film) > 0.5) problems.push(`audio is ${tc(d)} long, the picture ${tc(film)} (${d > film ? 'the sound is cut off' : 'the end is silent'})`);
         }
         const shown = problems.slice(0, 30);
         console.log(
-            msg('check.summary', tc((to - from) / outFps), rate, lanes, fmtS((Date.now() - t0) / 1000)) +
-                (problems.length ? msg('check.problems', problems.length) : msg('check.ok', minS)) +
+            `check: ${tc((to - from) / outFps)} of film at ${rate} fps on ${lanes} page${lanes === 1 ? '' : 's'} in ${fmtS((Date.now() - t0) / 1000)} · ` +
+                (problems.length ? `${problems.length} problem${problems.length === 1 ? '' : 's'}` : `no page errors, no blank stretch of ${minS} s or more`) +
                 shown.map((p) => `\n  ${p}`).join('') +
-                (problems.length > shown.length ? msg('check.more', problems.length - shown.length) : '')
+                (problems.length > shown.length ? `\n  … and ${problems.length - shown.length} more` : '')
         );
         if (problems.length) process.exitCode = 2;
     } finally {

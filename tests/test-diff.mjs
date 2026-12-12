@@ -149,8 +149,8 @@ function structure() {
     const deltas = structureChanges({ tracks: { voice: a } }, { tracks: { voice: b } }, straight(6));
     equal('voice wording, new recording, deletion and addition', deltas.map(d =>
         [d.kind, d.id, d.what, d.b, d.before ?? null, d.after ?? null]), [
-        ['voice', 'w', '配音改了字', [0, 0.5], 'red', 'blue'], ['voice', 'r', '配音重录', [1, 1.5], null, null],
-        ['voice', 'd', '删掉的配音句', [2, 2.2], 'gone', null], ['voice', 'n', '新增的配音句', [3, 3.5], null, 'new'],
+        ['voice', 'w', 'Voice text changed', [0, 0.5], 'red', 'blue'], ['voice', 'r', 'Voice re-recorded', [1, 1.5], null, null],
+        ['voice', 'd', 'Voice line removed', [2, 2.2], 'gone', null], ['voice', 'n', 'Voice line added', [3, 3.5], null, 'new'],
     ]);
     const sub = (id, label, start) => ({ id, label, start, end: start + 0.8 });
     const oldSubs = [sub('sub-1', 'first', 0), sub('sub-2', 'last', 4)];
@@ -253,7 +253,7 @@ async function cacheWithAudio() {
         const before = fs.readFileSync(failFile, 'utf8');
         let busy = '';
         try { await computeDiff(cfg, side(2), side(3), { force: true }); } catch (e) { busy = e.message; }
-        equal("a second job leaves the first job's lock and the record alone", [/pid/.test(busy), fs.readFileSync(lockFile, 'utf8'), fs.readFileSync(failFile, 'utf8')], [true, theirs, before]);
+        equal("a second job leaves the first job's lock and the record alone", [/PID/.test(busy), fs.readFileSync(lockFile, 'utf8'), fs.readFileSync(failFile, 'utf8')], [true, theirs, before]);
         equal('while that job runs the status is building', diffStatus(cfg, '', 3).status, 'building');
         fs.rmSync(lockFile);
         fs.writeFileSync(failFile, JSON.stringify({ ...JSON.parse(before), at: new Date(Date.now() - 31 * 60_000).toISOString() }));

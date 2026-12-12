@@ -8,7 +8,6 @@
  *   --kit SPEC    dependency spec. Defaults to this checkout or the exact installed version.
  *   --force       write into a folder that already has files (existing files are still never overwritten)
  */
-import { msg } from './lib/i18n.mjs';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -27,7 +26,7 @@ const portFree = (port, host) =>
 
 async function freePort(from) {
     for (let p = from; p < from + 200; p++) if (await portFree(p, '127.0.0.1') && await portFree(p, '::1')) return p;
-    throw new Error(msg('init.noPort', from));
+    throw new Error(`no free port from ${from}`);
 }
 
 function files(dir, base = dir) {
@@ -42,14 +41,14 @@ export default async function init(args) {
     const pkg = kitPackage();
     const name = String(args.name ?? path.basename(dir)).replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '') || 'film';
     const [width, height] = String(args.size ?? '1920x1080').split('x').map(Number);
-    if (!(width > 0 && height > 0)) throw new Error(msg('init.size', args.size));
+    if (!(width > 0 && height > 0)) throw new Error(`--size must look like 1920x1080 (got ${args.size})`);
     const fps = Number(args.fps ?? 60);
-    if (!(fps > 0)) throw new Error(msg('init.fps', args.fps));
+    if (!(fps > 0)) throw new Error(`--fps must be a number (got ${args.fps})`);
     const port = args.port !== undefined ? Number(args.port) : await freePort(5173);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(msg('init.port', args.port));
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port must be a port number (got ${args.port})`);
     const installed = KIT_DIR.split(path.sep).includes('node_modules');
     if (args.kit !== undefined && (typeof args.kit !== 'string' || !args.kit.trim())) {
-        throw new Error(msg('init.kit'));
+        throw new Error('Pass --kit file:/absolute/path/to/cosight.tgz or run vk init from the source checkout.');
     }
     const values = {
         name, title: String(args.title ?? name), port, width, height, fps,
@@ -59,7 +58,7 @@ export default async function init(args) {
 
     fs.mkdirSync(dir, { recursive: true });
     const present = fs.readdirSync(dir).filter((n) => !n.startsWith('.') && n !== 'node_modules');
-    if (present.length && !args.force) throw new Error(msg('init.exists', shown(dir), present.slice(0, 4).join(', '), present.length > 4 ? ', …' : ''));
+    if (present.length && !args.force) throw new Error(`${shown(dir)} is not empty (${present.slice(0, 4).join(', ')}${present.length > 4 ? ', …' : ''}): pick another folder, or pass --force to add the files that are missing`);
 
     const written = [], kept = [];
     for (const rel of files(TEMPLATE)) {
@@ -74,6 +73,6 @@ export default async function init(args) {
         fs.writeFileSync(out, text);
         written.push(path.relative(dir, out));
     }
-    console.log(msg('init.created', written.length, shown(dir), width, height, fps, port, kept.length ? msg('init.kept', kept.length, kept.slice(0, 3).join(', '), kept.length > 3 ? ', …' : '') : ''));
-    console.log(msg('init.next', shown(dir)));
+    console.log(`init: ${written.length} files in ${shown(dir)} · ${width}x${height}@${fps} · dev server on port ${port}${kept.length ? ` · kept ${kept.length} existing (${kept.slice(0, 3).join(', ')}${kept.length > 3 ? ', …' : ''})` : ''}`);
+    console.log(`next: cd ${shown(dir)} && npm install && npx vk doctor && npx vk dev --detach && npx vk review`);
 }

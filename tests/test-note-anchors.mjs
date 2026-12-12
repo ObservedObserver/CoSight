@@ -20,7 +20,7 @@ function project(name) {
     return dir;
 }
 function cli(dir, ...args) {
-    return execFileSync(process.execPath, [path.resolve(here, '../scripts/vk.mjs'), 'notes', '--lang', 'zh', '--project', dir, ...args],
+    return execFileSync(process.execPath, [path.resolve(here, '../scripts/vk.mjs'), 'notes', '--project', dir, ...args],
         { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
@@ -35,7 +35,7 @@ async function storageAndReplies(dir) {
         append({ ...anchored, ctx: { ...ctx, unknown: true, chapter: ctx.chapter + '多', sub: ctx.sub + '余', shot: { ...ctx.shot, extra: 'drop' } } });
         const { at, ...stored } = read()[0];
         assert.deepEqual(stored, { ...anchored, page: cut, round: 0 }, 'round-trip should retain only supported anchor fields and truncate long strings');
-        for (const to of [3, 4]) assert.throws(() => append({ ...anchored, to }), /晚于 t/);
+        for (const to of [3, 4]) assert.throws(() => append({ ...anchored, to }), /after t/);
         for (const invalid of [{ x: -.01 }, { h: 1.01 }, { x: .8 }, { w: 0 }]) {
             assert.throws(() => append({ ...anchored, region: { ...region, ...invalid } }), /region/);
         }
@@ -52,8 +52,8 @@ async function storageAndReplies(dir) {
         assert.throws(() => cli(dir, '--resolve', ...args), e => e.status === 1 && reason.test(e.stderr),
             'expected a nonzero exit and ' + reason + ' for --resolve ' + args.join(' '));
     }
-    rejected(['abcd', '--as', 'done'], /对应 2 条/);
-    rejected(['none', '--as', 'done'], /找不到/);
+    rejected(['abcd', '--as', 'done'], /matches 2 notes/);
+    rejected(['none', '--as', 'done'], /Note not found/);
     const answer = () => JSON.parse(cli(dir, '--json')).find(n => n.id === anchored.id).resolution;
     for (const status of ['declined', 'question']) {
         rejected(['abcd-d', '--as', status], /--reply/);
@@ -63,14 +63,14 @@ async function storageAndReplies(dir) {
     cli(dir, '--resolve', 'abcd-d', '--as', 'done', '--reply', '已放大');
     const listing = cli(dir);
     // the chosen clip is named once (not again as the voice line under the playhead), then the shot and the picture box
-    assert.match(listing, /指定\S* v2 「读数」.*镜头 dial \(src\/scenes\/c2_dial\.tsx\).*画面区域 x 10–40% y 20–60%/);
-    assert.doesNotMatch(listing, /配音 v2 「读数」/);
-    assert.match(listing, /请放大[^\n]*→ 已改：已放大/);
-    assert.match(listing, /1 条还没答复/);
+    assert.match(listing, /Target: Voice v2 “读数”.*Shot dial \(src\/scenes\/c2_dial\.tsx\).*Region x 10–40% y 20–60%/);
+    assert.equal(listing.match(/Voice v2 “读数”/g).length, 1);
+    assert.match(listing, /请放大[^\n]*→ Done: 已放大/);
+    assert.match(listing, /Unanswered: 1/);
     assert.equal(answer().status, 'done'); assert.equal(answer().reply, '已放大');
     cli(dir, '--resolve', 'abcd-d', '--as', 'open');
     assert.equal(answer(), undefined, 'reopening a note should remove its resolution');
-    assert.match(cli(dir), /2 条还没答复/);
+    assert.match(cli(dir), /Unanswered: 2/);
     console.log('ok  agent replies, prefix errors, anchor line, counts and JSON');
 }
 

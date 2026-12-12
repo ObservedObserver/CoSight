@@ -146,10 +146,10 @@ export function updateTake(root, page, id, { status, note } = {}) {
 
 /** The agent's verdict on a take; the page shows it but never writes it. */
 export function decideTake(root, page, id, { status, note = '', by = 'agent' }) {
-    if (!DECISIONS.includes(status)) throw fail(400, msg('take.decision') + DECISIONS.join(' / '));
+    if (!DECISIONS.includes(status)) throw fail(400, '--as must be one of ' + DECISIONS.join(' / '));
     const index = readTakes(root, page);
     const take = index.takes.find(t => t.id === id || t.id.endsWith(id));
-    if (!take) throw fail(404, msg('take.missing') + id);
+    if (!take) throw fail(404, 'Take not found: ' + id);
     take.decision = { status, note: str(note, 2000), by: str(by, 80) || 'agent', at: new Date().toISOString() };
     writeTakes(root, page, index);
     return take;

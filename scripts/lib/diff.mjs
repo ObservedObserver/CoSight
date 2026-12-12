@@ -278,12 +278,12 @@ export function structureChanges(sA, sB, segs) {
     const A = sA?.tracks || {}, B = sB?.tracks || {};
     const span = (t0, t1) => [+Math.max(0, t0).toFixed(3), +Math.max(t1, t0 + 0.2).toFixed(3)];
     for (const s of segs) {
-        if (s.kind === 'added') out.push({ kind: 'shots', what: '新增的一段', track: 'shots', b: span(s.b[0], s.b[1]), ids: (B.shots || []).filter((x) => x.start >= s.b[0] - EPS && x.end <= s.b[1] + EPS).map((x) => x.id) });
-        else if (s.kind === 'removed') { const at = prevEnd(segs, s); out.push({ kind: 'shots', what: '删掉的一段', track: 'shots', b: span(at, at + 0.2), a: [s.a[0], s.a[1]], ids: (A.shots || []).filter((x) => x.start >= s.a[0] - EPS && x.end <= s.a[1] + EPS).map((x) => x.id) }); }
-        else if (s.kind === 'replaced') out.push({ kind: 'shots', what: '换了镜头', track: 'shots', b: span(s.b[0], s.b[1]), a: [s.a[0], s.a[1]], ids: (B.shots || []).filter((x) => x.start >= s.b[0] - EPS && x.end <= s.b[1] + EPS).map((x) => x.id) });
+        if (s.kind === 'added') out.push({ kind: 'shots', what: 'Section added', track: 'shots', b: span(s.b[0], s.b[1]), ids: (B.shots || []).filter((x) => x.start >= s.b[0] - EPS && x.end <= s.b[1] + EPS).map((x) => x.id) });
+        else if (s.kind === 'removed') { const at = prevEnd(segs, s); out.push({ kind: 'shots', what: 'Section removed', track: 'shots', b: span(at, at + 0.2), a: [s.a[0], s.a[1]], ids: (A.shots || []).filter((x) => x.start >= s.a[0] - EPS && x.end <= s.a[1] + EPS).map((x) => x.id) }); }
+        else if (s.kind === 'replaced') out.push({ kind: 'shots', what: 'Shot replaced', track: 'shots', b: span(s.b[0], s.b[1]), a: [s.a[0], s.a[1]], ids: (B.shots || []).filter((x) => x.start >= s.b[0] - EPS && x.end <= s.b[1] + EPS).map((x) => x.id) });
         else if (s.kind === 'retimed') {
             const d = (s.b[1] - s.b[0]) - (s.a[1] - s.a[0]);
-            out.push({ kind: 'timing', what: `镜头${d > 0 ? '变长' : '变短'} ${Math.abs(d).toFixed(2)} 秒`, track: 'shots', id: s.by, b: span(s.b[0], s.b[1]), a: [s.a[0], s.a[1]], delta: +d.toFixed(3) });
+            out.push({ kind: 'timing', what: `Shot ${d > 0 ? 'extended by' : 'shortened by'} ${Math.abs(d).toFixed(2)} s`, track: 'shots', id: s.by, b: span(s.b[0], s.b[1]), a: [s.a[0], s.a[1]], delta: +d.toFixed(3) });
         }
     }
     // voice lines keep their ids between versions
@@ -292,17 +292,17 @@ export function structureChanges(sA, sB, segs) {
     for (const l of B.voice || []) {
         const o = voiceA.get(l.id);
         seenVoice.add(l.id);
-        if (!o) { out.push({ kind: 'voice', what: '新增的配音句', track: 'voice', id: l.id, b: span(l.start, l.end), after: clean(l.text) }); continue; }
+        if (!o) { out.push({ kind: 'voice', what: 'Voice line added', track: 'voice', id: l.id, b: span(l.start, l.end), after: clean(l.text) }); continue; }
         const textChanged = clean(o.text) !== clean(l.text);
         const reRecorded = (o.source || '') !== (l.source || '') || JSON.stringify(o.take || null) !== JSON.stringify(l.take || null);
         const d = (l.end - l.start) - (o.end - o.start);
-        if (textChanged) out.push({ kind: 'voice', what: '配音改了字', track: 'voice', id: l.id, b: span(l.start, l.end), before: clean(o.text), after: clean(l.text) });
-        else if (reRecorded) out.push({ kind: 'voice', what: '配音重录', track: 'voice', id: l.id, b: span(l.start, l.end) });
-        else if (Math.abs(d) > TIME_TOL) out.push({ kind: 'timing', what: `这句配音${d > 0 ? '变长' : '变短'} ${Math.abs(d).toFixed(2)} 秒`, track: 'voice', id: l.id, b: span(l.start, l.end), delta: +d.toFixed(3) });
+        if (textChanged) out.push({ kind: 'voice', what: 'Voice text changed', track: 'voice', id: l.id, b: span(l.start, l.end), before: clean(o.text), after: clean(l.text) });
+        else if (reRecorded) out.push({ kind: 'voice', what: 'Voice re-recorded', track: 'voice', id: l.id, b: span(l.start, l.end) });
+        else if (Math.abs(d) > TIME_TOL) out.push({ kind: 'timing', what: `Line ${d > 0 ? 'extended by' : 'shortened by'} ${Math.abs(d).toFixed(2)} s`, track: 'voice', id: l.id, b: span(l.start, l.end), delta: +d.toFixed(3) });
     }
-    for (const o of A.voice || []) if (!seenVoice.has(o.id)) { const at = toB(segs, o.start); out.push({ kind: 'voice', what: '删掉的配音句', track: 'voice', id: o.id, b: span(at, at + 0.2), before: clean(o.text) }); }
+    for (const o of A.voice || []) if (!seenVoice.has(o.id)) { const at = toB(segs, o.start); out.push({ kind: 'voice', what: 'Voice line removed', track: 'voice', id: o.id, b: span(at, at + 0.2), before: clean(o.text) }); }
     // subtitles and on-screen text are matched by wording: their ids are positions, which shift when one is inserted
-    for (const [track, kind, name] of [['subs', 'subtitle', '字幕'], ['headlines', 'text', '标题'], ['annotations', 'text', '注释'], ['chapters', 'chapter', '章节名']]) {
+    for (const [track, kind, name] of [['subs', 'subtitle', 'Subtitles'], ['headlines', 'text', 'Titles'], ['annotations', 'text', 'Annotations'], ['chapters', 'chapter', 'Chapter name']]) {
         const a = A[track] || [], b = B[track] || [];
         const key = (c) => clean(c.text ?? c.label);
         const pairs = lcs(a.map(key), b.map(key));
@@ -312,9 +312,9 @@ export function structureChanges(sA, sB, segs) {
             const n = Math.max(gone.length, came.length);
             for (let k = 0; k < n; k++) {
                 const o = gone[k], c = came[k];
-                if (o && c) out.push({ kind, what: name + '改了字', track, id: c.id, b: span(c.start, c.end), before: key(o), after: key(c) });
-                else if (c) out.push({ kind, what: '新增的' + name, track, id: c.id, b: span(c.start, c.end), after: key(c) });
-                else { const at = toB(segs, o.start); out.push({ kind, what: '删掉的' + name, track, id: o.id, b: span(at, at + 0.2), before: key(o) }); }
+                if (o && c) out.push({ kind, what: name + ' changed', track, id: c.id, b: span(c.start, c.end), before: key(o), after: key(c) });
+                else if (c) out.push({ kind, what: name + ' added', track, id: c.id, b: span(c.start, c.end), after: key(c) });
+                else { const at = toB(segs, o.start); out.push({ kind, what: name + ' removed', track, id: o.id, b: span(at, at + 0.2), before: key(o) }); }
             }
             i = toI + 1; j = toJ + 1;
         };
@@ -340,7 +340,7 @@ export function buildHunks({ picture = [], structure = [], audio = [], segs, sB,
     const items = [
         ...picture.map((p) => ({ b: p.b, kind: 'picture', picture: p })),
         ...structure.map((s) => ({ b: s.b, kind: s.kind, detail: s })),
-        ...audio.map((a) => ({ b: a.b, kind: 'audio', detail: { kind: 'audio', what: a.what || '声音不同', ...a } })),
+        ...audio.map((a) => ({ b: a.b, kind: 'audio', detail: { kind: 'audio', what: a.what || 'Audio changed', ...a } })),
     ].sort((x, y) => x.b[0] - y.b[0]);
     const groups = [];
     for (const it of items) {

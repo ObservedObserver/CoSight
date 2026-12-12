@@ -62,7 +62,7 @@ export async function audioChanges(fileA, fileB, { ffmpeg = 'ffmpeg', segs, wind
     const close = () => {
         if (run && run.b[1] - run.b[0] >= minLength - 1e-9) {
             const db = Number((run.sum / run.count).toFixed(1)) || 0;
-            const what = run.mixed ? '这一段声音不同' : `声音变${run.sign > 0 ? '响' : '轻'}了约 ${Math.abs(db)} dB`;
+            const what = run.mixed ? 'Audio changed' : `About ${Math.abs(db)} dB ${run.sign > 0 ? 'louder' : 'quieter'}`;
             changes.push({ b: run.b, a: run.a, what, db });
         }
         run = null;

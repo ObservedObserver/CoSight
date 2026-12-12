@@ -7,7 +7,6 @@
  *
  * A matching editor-managed server can also be used. Only stop a child started for this directory.
  */
-import { msg } from './lib/i18n.mjs';
 import { serverAnswers } from './lib/project-id.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -38,19 +37,19 @@ export default async function dev(args) {
     const up = !args.stop && await serverAnswers(cfg);
 
     if (args.status) {
-        if (!up) console.log(msg('dev.noAnswer', cfg.url, mine ? msg('dev.unresponsive', mine.pid, shown(logFile(cfg))) : ''));
-        else console.log(msg('dev.up', cfg.url, mine ? msg('dev.own', mine.at, mine.pid, shown(logFile(cfg))) : msg('dev.external')));
+        if (!up) console.log(`dev server: nothing answers at ${cfg.url}${mine ? ` (pid ${mine.pid} is running but not answering; log: ${shown(logFile(cfg))})` : ''}`);
+        else console.log(`dev server: answering at ${cfg.url}${mine ? ` · started by vk dev at ${mine.at}, pid ${mine.pid}, log ${shown(logFile(cfg))}` : ' · not started by vk dev (an editor preview or npm run dev)'}`);
         if (!up) process.exitCode = 2;
         return;
     }
     if (args.stop) {
-        if (!mine) return console.log(msg('dev.none'));
+        if (!mine) return console.log(`dev server: none started by vk dev --detach for this project`);
         process.kill(mine.pid, 'SIGTERM');
         for (let i = 0; i < 50 && ours(cfg); i++) await sleep(100);
         fs.rmSync(stateFile(cfg), { force: true });
-        return console.log(msg('dev.stopped', mine.pid));
+        return console.log(`dev server: stopped (pid ${mine.pid})`);
     }
-    if (up) return console.log(msg('dev.already', cfg.url, mine ? ` (pid ${mine.pid})` : ''));
+    if (up) return console.log(`dev server: already answering at ${cfg.url}${mine ? ` (pid ${mine.pid})` : ''}`);
 
     if (!args.detach) {
         const child = spawn(process.execPath, [SERVER, fs.realpathSync(cfg.dir), cfg.url], { stdio: 'inherit' });
@@ -75,11 +74,11 @@ export default async function dev(args) {
             fs.rmSync(stateFile(cfg), { force: true });
             throw error;
         }
-        if (ready) return console.log(msg('dev.started', cfg.url, child.pid, shown(logFile(cfg))));
+        if (ready) return console.log(`dev server: ${cfg.url} · pid ${child.pid} · log ${shown(logFile(cfg))} · stop it with vk dev --stop`);
         await sleep(200);
     }
     fs.rmSync(stateFile(cfg), { force: true });
     if (exited === null) child.kill('SIGTERM');
     const tail = fs.readFileSync(logFile(cfg), 'utf8').trim().split('\n').slice(-6).join('\n  ');
-    throw new Error(msg('dev.failed', cfg.url, exited !== null ? msg('dev.exit', exited) : msg('dev.timeout'), tail || msg('dev.empty')));
+    throw new Error(`the dev server did not come up at ${cfg.url}${exited !== null ? ` (exited ${exited})` : ' within 60 s'}:\n  ${tail || '(nothing in the log)'}`);
 }

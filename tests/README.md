@@ -118,6 +118,6 @@ node tests/test-note-anchors.mjs
 
 运行 `node tests/run.mjs i18n review-ui` 检查词表、浏览器偏好、链接指定语言、项目意见、无插件时的本地意见，以及切换时的播放位置和草稿。测试中影片本身使用 `page=comp%3Dfilm%26lang%3Dzh`，外层的 `lang=en` 只影响审片工具。
 
-新增语言时，复制 `templates/vk-review-en.mjs` 为 `templates/vk-review-<语言代码>.mjs`，翻译各项并填写语言自称 `nativeName`。保留占位符 `{0}`、`{1}` 等，按语序调整位置。计数文案可以使用包含 `other` 的复数形式对象，由第一个参数按 `Intl.PluralRules` 选择形式。在 `templates/vk-review-i18n.mjs` 导入词表并加入 `catalogs`。菜单、命令行选项、Vite 托管路径和独立页面的复制清单都会更新。
+新增语言时，复制 `templates/vk-review-en.mjs` 为 `templates/vk-review-<语言代码>.mjs`，翻译各项并填写语言自称 `nativeName`。保留占位符 `{0}`、`{1}` 等，按语序调整位置。计数文案可以使用包含 `other` 的复数形式对象，由第一个参数按 `Intl.PluralRules` 选择形式。在 `templates/vk-review-i18n.mjs` 导入词表并加入 `catalogs`。菜单、Vite 托管路径和独立页面的复制清单都会更新。
 
-项目提供的片名、轨道、台词及审片意见直接显示原文。需要在不同语言下复用的数据文件应保存结构化字段，在显示时翻译工具生成的提示。
+命令行始终使用英文，测试会在中文环境下检查帮助、错误和意见摘要。项目提供的片名、轨道、台词及审片意见直接显示原文。需要在不同语言下复用的数据文件应保存结构化字段，在显示时翻译工具生成的提示。

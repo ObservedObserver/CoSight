@@ -29,7 +29,7 @@ try {
 
     const louder = tone('louder', 3, [[1, 2, 2]]);
     assert.deepEqual(await compare(original, louder), [
-        { b: [1, 2], a: [1, 2], what: '声音变响了约 6 dB', db: 6 },
+        { b: [1, 2], a: [1, 2], what: 'About 6 dB louder', db: 6 },
     ]);
     assert.deepEqual(await compare(original, louder, { thresholdDb: 7 }), []);
     assert.deepEqual(await compare(original, louder, { floorDb: -10 }), []);
@@ -41,7 +41,7 @@ try {
     assert.deepEqual(mute[0].b, [1, 2]);
     assert.deepEqual(mute[0].a, [1, 2]);
     assert.ok(Number.isFinite(mute[0].db) && mute[0].db < -3);
-    assert.equal(mute[0].what, `声音变轻了约 ${Math.abs(mute[0].db)} dB`);
+    assert.equal(mute[0].what, `About ${Math.abs(mute[0].db)} dB quieter`);
     console.log('ok  silence in B reports a finite decrease');
 
     const a = tone('before-insert', 3, [[1.5, 2.5, 0.5]]);
@@ -67,12 +67,12 @@ try {
     assert.deepEqual(await compare(original, retimed, { segs: [
         { a: [0, 1], b: [0, 1], kind: 'same' },
         { a: [1, 3], b: [1, 5], kind: 'retimed' },
-    ] }), [{ b: [3, 5], a: [2, 3], what: '声音变响了约 6 dB', db: 6 }]);
+    ] }), [{ b: [3, 5], a: [2, 3], what: 'About 6 dB louder', db: 6 }]);
     console.log('ok  retimed change ends on both film clocks');
 
     const joined = tone('joined', 3, [[0.5, 0.9, 2], [1.2, 1.6, 0.5]]);
     assert.deepEqual(await compare(original, joined), [
-        { b: [0.5, 1.6], a: [0.5, 1.6], what: '这一段声音不同', db: 0 },
+        { b: [0.5, 1.6], a: [0.5, 1.6], what: 'Audio changed', db: 0 },
     ]);
     assert.equal((await compare(original, joined, { joinGap: 0.3 })).length, 2);
     console.log('ok  opposite changes 0.3 s apart join');

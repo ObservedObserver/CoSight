@@ -33,9 +33,9 @@ The [cosight package](https://www.npmjs.com/package/cosight) provides the `cosig
 
 The review page supports English and Simplified Chinese. It follows your browser’s language on the first visit and defaults to English if neither language matches. Use the language menu in the top bar to change it. The browser remembers your choice for that preview address. Switching reloads the page at the current playhead and keeps your note draft.
 
-Run `npx vk review --lang en` or `npx vk review --lang zh` to open a link in a specific language. The link takes priority over the browser preference. Both links share the same cut, notes and review round. Film text, captions and recordings stay as authored.
+To share a link in a specific language, add `&lang=en` or `&lang=zh` to the review URL. This setting overrides the browser preference. Both links share the same cut, notes and review round.
 
-The CLI follows the system locale. Use `--lang` for one command, such as `npx vk notes --lang zh`, or set `COSIGHT_LANG=en` or `COSIGHT_LANG=zh` in your shell. After upgrading, restart the preview server and run `npx vk review` to update existing review pages.
+The CLI always uses English for help, diagnostics and summaries. Film text, captions, notes and replies stay in their original language. After upgrading, restart the preview server and run `npx vk review` to update existing review pages.
 
 ## Try a review
 

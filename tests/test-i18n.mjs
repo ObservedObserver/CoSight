@@ -9,8 +9,8 @@ import { createServer } from 'vite';
 import videoKit from '../vite-plugin.mjs';
 import { useBrowsers } from '../scripts/lib/env.mjs';
 import { catalogs, languages, resolveLanguage, translate } from '../templates/vk-review-i18n.mjs';
-import { UI_FILES, withLanguage } from '../scripts/lib/i18n.mjs';
-import { describeChange } from '../scripts/lib/diff-job.mjs';
+import { UI_FILES, withReviewLanguage } from '../scripts/lib/i18n.mjs';
+import { withNotes } from '../scripts/lib/diff-job.mjs';
 
 const keys = Object.keys(catalogs.en).sort();
 for (const lang of languages) {
@@ -32,9 +32,20 @@ assert.equal(resolveLanguage('de', 'zh-Hans'), 'zh');
 assert.equal(resolveLanguage('zh_CN.UTF-8'), 'zh');
 assert.equal(resolveLanguage('fr'), 'en');
 assert.equal(translate('fr', 'edit.replace', 'Title', '字幕 {0} $&'), 'Change Title to “字幕 {0} $&”');
-const detail = { kind: 'voice', before: '旧', after: '新' };
-assert.equal(withLanguage('en', () => describeChange(detail)), 'Voice text changed');
-assert.equal(withLanguage('zh', () => describeChange(detail)), '配音改了字');
+const detail = { kind: 'voice', before: '旧', after: '新', what: '配音改了字' };
+const cached = { a: {}, b: {}, align: [], structured: { reason: 'src/片子.tsx 没有导出 SHOTS' }, hunks: [{ details: [
+    detail, { kind: 'shots', what: '删掉的一段', a: [0, 1], ids: ['开场'] },
+    { kind: 'shots', what: 'Shot replaced', a: [1, 2], ids: ['结尾'] },
+    { kind: 'audio', what: '这一段声音不同', db: 3 },
+] }] };
+const readDiff = () => withNotes({}, cached, []);
+const diff = readDiff();
+assert.deepEqual(diff.hunks[0].details[0], { ...detail, what: 'Voice text changed' });
+assert.deepEqual(diff.hunks[0].details.map(d => d.what), ['Voice text changed', 'Section removed', 'Shot replaced', 'Audio changed']);
+assert.equal(diff.structured.reason, 'src/片子.tsx does not export SHOTS');
+assert.deepEqual(withReviewLanguage('zh', readDiff).hunks[0].details.map(d => d.what),
+    ['配音改了字', '删掉的一段', '换了镜头', '这一段声音不同']);
+assert.equal(detail.what, '配音改了字');
 
 useBrowsers();
 const { chromium } = await import('playwright-core');
@@ -51,20 +62,23 @@ try {
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
     const query = { comp: 'film', lang: 'zh' };
     fs.writeFileSync(path.join(root, 'video-kit.json'), JSON.stringify({ url: origin, query, checkpoints: false, thumbs: false }));
-    const cli = async (...args) => (await promisify(execFile)(process.execPath, [path.resolve(import.meta.dirname, '../scripts/vk.mjs'), ...args], {
-        cwd: root, encoding: 'utf8', env: { ...process.env, COSIGHT_LANG: '' },
+    const run = lang => async (...args) => (await promisify(execFile)(process.execPath, [path.resolve(import.meta.dirname, '../scripts/vk.mjs'), ...args], {
+        cwd: root, encoding: 'utf8', env: { ...process.env, COSIGHT_LANG: lang, LANG: lang, LC_ALL: lang, LC_MESSAGES: lang },
     })).stdout.trim();
-    assert.match(await cli('--lang', 'zh', '--help'), /用法/);
-    assert.match(await cli('stage', '--lang', 'en'), /stage: draft/);
-    assert.match(await cli('stage', '--lang', 'zh'), /草稿期/);
-    await assert.rejects(cli('review', '--lang', 'unknown'), /--lang/);
-    const link = new URL(await cli('review', '--lang', 'en'));
-    assert.equal(link.searchParams.get('lang'), 'en');
-    assert.equal(link.searchParams.get('page'), 'comp=film&lang=zh');
-    assert.equal(link.searchParams.get('round'), '1');
+    const cli = run('zh'), english = run('en');
+    const help = await cli('--help');
+    assert.match(help, /^usage: vk /);
+    assert.doesNotMatch(help, /--lang/);
+    assert.match(await cli('stage'), /stage: draft/);
+    assert.equal(await cli('stage', '--lang', 'zh'), await english('stage'));
+    await assert.rejects(cli('notes', '--resolve', 'missing', '--as', 'done'), /Note not found/);
+    await assert.rejects(cli('diff'), /No previous round to compare/);
     const plain = new URL(await cli('review'));
+    assert.equal(plain.searchParams.get('page'), 'comp=film&lang=zh');
     assert.equal(plain.searchParams.get('round'), '1');
     assert.equal(plain.searchParams.has('lang'), false);
+    const link = new URL(plain);
+    link.searchParams.set('lang', 'en');
     const errors = [];
     browser = await chromium.launch();
     const page = await browser.newPage({ locale: 'zh-CN' });
@@ -84,6 +98,7 @@ try {
     await page.fill('#text', '保留 English {1}');
     await page.selectOption('#language', 'zh');
     await page.waitForFunction(() => document.documentElement.lang === 'zh' && document.querySelector('#time-cur').textContent === '00:03.00');
+    await page.waitForFunction(() => document.querySelector('#lane-labels')?.textContent.includes('镜头'));
     assert.equal(await page.inputValue('#text'), '保留 English {1}');
     await page.click('#save');
     await page.waitForSelector('.note');
@@ -91,9 +106,11 @@ try {
     await page.waitForFunction(() => document.documentElement.lang === 'en' && document.querySelector('.note'));
     assert.equal(await page.textContent('.note .m'), '保留 English {1}');
     assert.equal(await page.getAttribute('.note .x', 'aria-label'), 'Delete this note');
-    assert.match(await cli('notes', '--lang', 'en'), /Shot 开场/);
-    assert.match(await cli('notes', '--lang', 'zh'), /镜头 开场/);
-    assert.equal(await cli('notes', '--lang', 'zh', '--json'), await cli('notes', '--lang', 'en', '--json'));
+    const notes = await cli('notes');
+    assert.match(notes, /Shot 开场/);
+    assert.match(notes, /保留 English \{1\}/);
+    assert.equal(notes, await english('notes'));
+    assert.equal(await cli('notes', '--json'), await english('notes', '--json'));
     await page.goto(plain.href);
     assert.equal(await page.inputValue('#language'), 'en');
     assert.equal(await page.getAttribute('#language', 'aria-label'), 'Interface language');

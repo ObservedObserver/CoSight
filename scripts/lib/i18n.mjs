@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { languages, resolveLanguage, translate } from '../../templates/vk-review-i18n.mjs';
 
-// The plugin serves reviewers with different preferences in the same process.
+// Only review requests set a locale. Shared validation and diagnostics default to English.
 const locale = new AsyncLocalStorage();
-export const withLanguage = (language, run) => locale.run(resolveLanguage(language, 'zh'), run);
-export const msg = (key, ...args) => translate(locale.getStore() ?? 'zh', key, ...args);
+export const withReviewLanguage = (language, run) => locale.run(resolveLanguage(language), run);
+export const msg = (key, ...args) => translate(locale.getStore() ?? 'en', key, ...args);
 
 // Hosted pages and copies made by the CLI must have the same assets.
 export const UI_FILES = [

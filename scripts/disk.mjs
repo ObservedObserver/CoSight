@@ -1,4 +1,3 @@
-import { msg } from './lib/i18n.mjs';
 /**
  * vk disk [root] [--prune temp,cache,stills,versions] [--yes]
  *
@@ -18,7 +17,7 @@ const versionDirs = new Set(['checkpoints', 'fingerprints', 'diffs', 'vite-cache
 
 export default async function disk(args) {
     const root = path.resolve(String(args._[0] ?? process.cwd()));
-    if (!fs.existsSync(root)) throw new Error(msg('disk.missing', root));
+    if (!fs.existsSync(root)) throw new Error(`no such folder: ${root}`);
     const found = { temp: [], cache: [], stills: [], media: [], node_modules: [], versions: [] };
     const ls = (p) => {
         try {
@@ -87,23 +86,23 @@ export default async function disk(args) {
     for (const c of found.cache) c.size = Math.max(0, c.size - c.inner);
     const rel = (p) => path.relative(root, p) || '.';
     const sum = (xs) => xs.reduce((s, x) => s + x.size, 0);
-    console.log(msg('disk.free', fmtMB(freeDiskBytes(root)), root));
+    console.log(`free on disk: ${fmtMB(freeDiskBytes(root))} · scanned ${root}`);
     for (const [k, xs] of Object.entries(found)) {
-        const note = k === 'versions' ? msg('disk.checkpoints') : '';
+        const note = k === 'versions' ? '  Checkpoints and comparisons (APFS clones share blocks, shown at full size)' : '';
         console.log(`  ${k.padEnd(13)} ${fmtMB(sum(xs)).padStart(9)}  (${xs.length})${note}`);
     }
     const big = [...found.media].sort((a, b) => b.size - a.size).slice(0, 12);
-    if (big.length) console.log(`${msg('disk.largest')}:\n${big.map((x) => `  ${fmtMB(x.size).padStart(9)}  ${rel(x.p)}`).join('\n')}`);
+    if (big.length) console.log(`largest media:\n${big.map((x) => `  ${fmtMB(x.size).padStart(9)}  ${rel(x.p)}`).join('\n')}`);
     if (!args.prune) return;
     const kinds = String(args.prune).split(',');
     if (kinds.includes('versions')) {
         const projects = new Set(found.versions.map(x => path.dirname(path.dirname(x.p))));
-        console.log(msg('disk.prune') + [...projects].map(p => '\n  ' + p).join(''));
+        console.log('Run vk checkpoint --prune in each project directory' + [...projects].map(p => '\n  ' + p).join(''));
         if (kinds.length === 1) return;
     }
     let doomed = kinds.flatMap((k) => {
         if (k === 'versions') return [];
-        if (!['temp', 'cache', 'stills'].includes(k)) throw new Error(msg('disk.invalid', k));
+        if (!['temp', 'cache', 'stills'].includes(k)) throw new Error(`--prune takes temp, cache, stills, versions (not ${k})`);
         return found[k];
     });
     // anything written in the last 30 min may belong to a render that is still running (another session's, too)
@@ -115,10 +114,10 @@ export default async function disk(args) {
         return ls(p).reduce((m, n) => Math.max(m, newest(path.join(p, n))), st.mtimeMs);
     };
     const busy = doomed.filter((x) => Date.now() - newest(x.p) < 30 * 60e3);
-    for (const x of busy) console.log(msg('disk.active', rel(x.p)));
+    for (const x of busy) console.log(`  skipped (written in the last 30 min, may be in use): ${rel(x.p)}`);
     doomed = doomed.filter((x) => !busy.includes(x) && !(x.cache && doomed.includes(x.cache))); // a doomed cache takes its temp files with it
-    console.log(msg(args.yes ? 'disk.remove' : 'disk.confirm', doomed.length, fmtMB(sum(doomed))));
+    console.log(`${args.yes ? 'deleting' : 'would delete (add --yes)'} ${doomed.length} items, ${fmtMB(sum(doomed))}:`);
     for (const x of doomed.slice(0, 40)) console.log(`  ${fmtMB(x.size).padStart(9)}  ${rel(x.p)}`);
-    if (doomed.length > 40) console.log(msg('diff.more', doomed.length - 40));
+    if (doomed.length > 40) console.log(`  … ${doomed.length - 40} more`);
     if (args.yes) for (const x of doomed) fs.rmSync(x.p, { recursive: true, force: true });
 }
