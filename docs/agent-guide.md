@@ -9,7 +9,32 @@ The CLI always reports status and errors in English. Reviewers can switch betwee
 1. Confirm the project, cut (`query`), frame rate and playback speed. Run `vk stage` and read `vk notes` before revising an existing cut. At the start of a new edit run `vk stage draft`, even after a recent export.
 2. Use `vk doctor` to check Chromium, FFmpeg and the plugin. If needed run `vk setup`. Use `vk dev --status` or start the project's Vite server with `vk dev --detach`. Give concurrent projects different ports. A project mismatch means the address is serving a different root. Check the configured URL and restart the intended server. Do not stop a different project's server.
 3. Prefer the [standard layout](project-layout.md). Edit the source of generated material. Use the [page contract](page-contract.md) for custom renderers. For separate cover compositions see [cover isolation](cover-film-isolation.md).
-4. Run `vk check` after changes. Add `--audio out/mix-v1.wav` when that is the current mix. Check errors and blank stretches, then inspect `vk stills 1,5,10` or run `vk probe --t 5 --js "document.title"`. Times are finished-film seconds or m:ss.ss. With speed other than 1, multiply playback seconds by speed when editing source-clock shot boundaries.
+4. Run `vk check` after changes. Add `--audio out/mix-v1.wav` when that is the current mix. Check errors and blank stretches, then inspect `vk stills 1,5,10` or run `vk probe --t 5 --js "document.title"`. Times are finished-film seconds or m:ss.ss. For shot boundaries use `story = film × speed - lead`.
+
+## Locate a clip
+
+Before editing for a note, run `vk timeline --note ID` against the live preview. Use the full ID or a unique prefix of at least four characters for this cut. Compare the saved target with the current clip. The command flags a timing proposal as stale if the proposed edge has moved by more than one output frame. Recheck it before editing.
+
+In `vk notes`, `Shot desk` names a main-track shot. Only video clips off the main track show an address. In `Target: B-roll broll/desk`, B-roll is the role label and `broll/desk` is the address (`track ID/clip ID`). In the review search box, try `role:broll` or `track:broll`.
+
+Run `vk timeline` to list tracks and clips. Keep the same cut, speed and mix as the review. Add `--json` for structured results.
+
+| Command | What to look for |
+| --- | --- |
+| `vk timeline --at 5` | Active clips, frame number and all three clocks. |
+| `vk timeline --role broll` | Clips with the B-roll role. |
+| `vk timeline --track broll --from 4 --to 7` | Clips on this track overlapping film seconds 4 up to, but excluding, 7. |
+| `vk timeline --clip broll/desk` | All fields for one clip. |
+| `vk timeline --source src/scenes/c1_desk.tsx` | Clips implemented or declared in that file. |
+| `vk timeline --media out/voice.wav` | Clips with that declared media or source path. |
+
+**Edit content at the implementation** (`implementation`). **Edit placement at the declaration** (`decl`, shown as `placed` in the list). A `~` before a line number marks a guess. Verify the ID in the file. This excerpt from `vk timeline --note bef0` shows where a shot moved after tagging.
+
+```text
+Current: shots/desk → broll/desk  00:04.00–00:07.00
+Implementation: src/scenes/c1_desk.tsx · Desk
+Declaration: src/film.tsx:~3
+```
 
 ## Review and revise
 

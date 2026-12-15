@@ -7,6 +7,7 @@ import type { ResolvedClip, ResolvedTimeline, SourceLocation } from '../types/ti
 import { assembleTimeline, clipsAt, clipsOverlapping, findClip, frameAt, fromFilm, noteClipTarget } from '../templates/vk-timeline.mjs';
 import { deps, launch, loadConfig, parseTime, resolveAudioInput, tc } from './lib/core.mjs';
 import { findNote } from './lib/review-status.mjs';
+import { msg } from './lib/i18n.mjs';
 import { profileData } from './lib/review-data.mjs';
 import { readReviewPage } from './lib/review-page.mjs';
 import { anchorLine, editLine } from './tools.mjs';
@@ -121,7 +122,9 @@ export function formatTimeline(timeline: ResolvedTimeline, args: CliArgs) {
     if (problems.length) {
         lines.push('', 'Problems:');
         for (const { code, severity, trackId, clipRef, params } of problems) {
-            lines.push([severity, code, clipRef || trackId, params && JSON.stringify(params)].filter(Boolean).join('  '));
+            const detail = code === 'probe.doubleLead' || code === 'probe.missingLead'
+                ? msg(code, params?.lead) : params && JSON.stringify(params);
+            lines.push([severity, code, clipRef || trackId, detail].filter(Boolean).join('  '));
         }
     }
     return lines.join('\n');

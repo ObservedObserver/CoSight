@@ -477,6 +477,8 @@ export default {
     "compare.loopBoth": "循环播放这一处，在 {0} 和现在之间交替",
     "compare.unmodified": "答复是「已改」，但这一段的画面、文字和时间都和 {0} 一样",
     "probe.wrongCut": "这条剪辑不是 {0} 的镜头表（切点或总长不同）",
+    "probe.doubleLead": "切点加了两次 lead（{0} 秒）。请去掉 Composition.cuts 中手动加的偏移，mountFilm 会自动加上 lead。",
+    "probe.missingLead": "切点少加了 lead（{0} 秒）。请在发布 __director.cuts 前给每个故事切点加上 lead，或改用 mountFilm。",
     "notes.locked": "审片文件正被占用，请重试。锁文件 {0} 指向写入进程 PID。",
     "tree.noFile": "这个版本的预览里没有 {0}（文件不存在，或没有编译成功，原因在预览服务的日志里）",
     "data.noProfile": "这条剪辑尚未接入配音分段信息；仍可播放、查看切点和记录意见。",

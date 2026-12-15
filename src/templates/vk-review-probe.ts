@@ -67,11 +67,18 @@ async function build() {
     const lead = Number(d.lead || 0);
     const duration = num(d.duration) ? d.duration : d.totalFrames / d.fps - lead;
     const mine = shots.slice(1).map(s => s.from), cuts = d.cuts || [];
-    // Older hand-written directors publish the whole list in story seconds.
     const matches = (offset: number) => mine.every((c, i) => Math.abs(c + offset - cuts[i]) < 0.02);
-    const sameCuts = mine.length === cuts.length && (matches(lead) || (lead !== 0 && matches(0)));
     const sameLength = Math.abs((num(film?.FILM_DURATION) ? film.FILM_DURATION : shots.at(-1)!.to) - duration) < 0.12;
-    if (!sameCuts || !sameLength) return { ok: false, reason: msg('probe.wrongCut', rel(LAYOUT.film)) };
+    const wrongCut = () => ({ ok: false, reason: msg('probe.wrongCut', rel(LAYOUT.film)) });
+    if (!sameLength || mine.length !== cuts.length) return wrongCut();
+    // Prefer page time, including empty lists and differences within tolerance. Never repair published cuts here.
+    if (!matches(lead)) {
+        if (!lead) return wrongCut();
+        const code = matches(2 * lead) ? 'probe.doubleLead' : matches(0) ? 'probe.missingLead' : null;
+        if (!code) return wrongCut();
+        problems.push(msg(code, lead));
+        timelineProblems.push({ code, severity: code === 'probe.doubleLead' ? 'warning' : 'info', params: { lead } });
+    }
 
     // Where each shot's component lives: the chapter module that exports it.
     const owners = new Map<unknown, string>();

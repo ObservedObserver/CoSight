@@ -37,7 +37,8 @@ const clockFixture = {
             import { mountFilm } from '/@fs/${KIT}/runtime/mount.tsx';
             import { TOTAL, CUTS } from '/src/film.tsx';
             const mode = new URLSearchParams(location.search).get('clockCase');
-            const d = await mountFilm({ load: () => ({ component: () => null, duration: TOTAL, cuts: CUTS, lead: 2 }) });
+            const cuts = mode === 'double' ? CUTS.map(t => t + 2) : CUTS;
+            const d = await mountFilm({ load: () => ({ component: () => null, duration: TOTAL, cuts, lead: 2 }) });
             if (mode === 'legacy') d.cuts = CUTS;
             if (mode === 'mixed') d.cuts[1] = CUTS[1];
             if (mode === 'film' || mode === 'page') {
@@ -52,14 +53,30 @@ async function checkClocks(browser, origin) {
     const page = await browser.newPage();
     // setFrame can still be settling the previous seek. Read the result only after it moves.
     const nextFrame = async () => (await page.waitForFunction(() => document.querySelector('#frame').contentWindow.__director.frame)).jsonValue();
-    for (const [clockCase, speed] of [['auto', 1], ['auto', 1.5], ['film', 1.5], ['page', 1.5], ['mixed', 1.5], ['legacy', 1.5]]) {
+    for (const [clockCase, speed] of [['auto', 1], ['auto', 1.5], ['film', 1.5], ['page', 1.5], ['mixed', 1.5], ['legacy', 1.5], ['double', 1.5]]) {
         const query = { clockCase }, fps = 60, expected = speed === 1 ? 300 : 200;
         const params = new URLSearchParams({ page: new URLSearchParams(query), fps: fps / speed, outfps: fps });
         await page.goto(origin + '/__vk/review?' + params);
         await page.waitForFunction(() => document.querySelector('#frame').contentWindow.__reviewAuto);
         const auto = await page.evaluate(() => document.querySelector('#frame').contentWindow.__reviewAuto.ok);
         ok(`probe at lead 2, ${speed}× (${clockCase})`, auto === (clockCase !== 'mixed'));
-        if (clockCase === 'legacy') continue;   // compatibility applies to probe validation only
+        if (clockCase === 'legacy' || clockCase === 'double') {
+            const twice = clockCase === 'double';
+            const code = twice ? 'probe.doubleLead' : 'probe.missingLead';
+            const severity = twice ? 'warning' : 'info';
+            const field = twice ? 'Composition.cuts' : '__director.cuts';
+            await page.waitForFunction(field => document.querySelector('#inspect-status').textContent.includes(field), field);
+            const args = ['timeline', '--query', String(new URLSearchParams(query)), '--speed', String(speed)];
+            const result = JSON.parse((await vk(...args, '--json')).out);
+            const [problem] = result.problems;
+            ok(`${clockCase} reports only the lead mismatch`, result.problems.length === 1 &&
+                problem.code === code && problem.severity === severity && problem.params.lead === 2);
+            ok(`${clockCase} keeps named shots and published cuts`, result.alignment[1]?.clipRef === 'shots/shot-1' &&
+                result.alignment[1].start === 5 / speed && result.cuts[0] === (twice ? 7 : 3) / speed);
+            const text = (await vk(...args)).out;
+            ok(`${clockCase} CLI explains how to fix cuts`, text.includes(code) && text.includes(field) && text.includes('mountFilm'));
+            continue;
+        }
         await page.keyboard.press(']');
         const bar = await nextFrame();
         await page.keyboard.press('[');

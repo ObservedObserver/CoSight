@@ -495,6 +495,8 @@ export default {
     "compare.loopBoth": "Loop this change, alternating between {0} and current",
     "compare.unmodified": "Marked done, but picture, text and timing here match {0}.",
     "probe.wrongCut": "This cut does not match {0} (different cuts or duration)",
+    "probe.doubleLead": "Cuts include lead ({0} s) twice. Remove the manual offset from Composition.cuts. mountFilm adds lead.",
+    "probe.missingLead": "Cuts omit lead ({0} s). Add lead to each story cut before publishing __director.cuts or use mountFilm.",
     "notes.locked": "Review files are busy. Try again. Lock file {0} contains the writer PID.",
     "tree.noFile": "Preview file not found: {0} (file missing or compilation failed, see preview logs)",
     "data.noProfile": "No voice timeline for this cut. Playback, cuts and notes are available.",
