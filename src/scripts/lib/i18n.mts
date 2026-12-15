@@ -10,5 +10,5 @@ export const msg = (key: string, ...args: unknown[]) => translate(locale.getStor
 export const UI_FILES = [
     'vk-review.html', 'vk-review.js', 'vk-review-dom.js', 'vk-review-inspector.js', 'vk-review-inspector.css', 'vk-review-mix.js',
     'vk-review-record.js', 'vk-review-worklet.js', 'vk-review-pick.js', 'vk-review-compare.js', 'vk-review-i18n.mjs',
-    ...languages.map(lang => `vk-review-${lang}.mjs`),
+    'vk-timeline.mjs', ...languages.map(lang => `vk-review-${lang}.mjs`),
 ];
