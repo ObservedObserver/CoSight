@@ -50,6 +50,7 @@ export interface ResolvedClip {
     start: number; end: number;
     sourceStart?: number; sourceEnd?: number;
     label?: string; text?: string;
+    source?: string;
     implementation?: SourceLocation;
     decl?: SourceLocation;
     attach?: { ref: string; edge: 'start' | 'end'; offset: number };

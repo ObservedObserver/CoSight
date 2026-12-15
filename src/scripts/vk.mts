@@ -19,6 +19,7 @@ const COMMANDS: Record<string, (args: CliArgs) => Promise<unknown>> = {
     mux: async (a) => (await import('./media.mjs')).mux(a),
     thumbs: async (a) => (await import('./thumbs.mjs')).default(a),
     review: async (a) => (await import('./tools.mjs')).review(a),
+    timeline: async (a) => (await import('./timeline.mjs')).default(a),
     notes: async (a) => (await import('./tools.mjs')).notes(a),
     takes: async (a) => (await import('./tools.mjs')).takes(a),
     bench: async (a) => (await import('./tools.mjs')).bench(a),
@@ -35,6 +36,7 @@ const args = parseArgs(process.argv.slice(2));
 const cmd = args._.shift();
 if (!cmd || args.help || !Object.hasOwn(COMMANDS, cmd)) {
     console.log(`usage: vk <${Object.keys(COMMANDS).join(' | ')}> [args]   (details: SKILL.md, or the header of each script)`);
+    if (!cmd || cmd === 'timeline') console.log('  vk timeline [--project DIR] [--query QUERY] [--speed N] [--audio FILE] [--json]\n              [--at T] [--from T --to T] [--role ROLE] [--track ID] [--clip TRACK/ID] [--source FILE] [--media FILE]');
     process.exit(cmd && !args.help ? 1 : 0);
 }
 COMMANDS[cmd](args).catch((e) => {

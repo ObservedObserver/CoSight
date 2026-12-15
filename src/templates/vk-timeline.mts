@@ -1,4 +1,4 @@
-import type { Track } from '../types/review.js';
+import type { Clip, ReviewDetails, Track } from '../types/review.js';
 import type { AlignmentSpan, Clock, ResolvedClip, ResolvedTimeline, ResolvedTrack, Timebase, TimelineProblem } from '../types/timeline.js';
 
 type InputClock = Clock | 'source' | undefined;
@@ -38,9 +38,10 @@ export function parseClipRef(ref: string) {
 }
 
 export function findClip(timeline: ResolvedTimeline, ref: string): ResolvedClip | undefined {
-    const address = parseClipRef(ref);
-    if (!address) return undefined;
-    return timeline.tracks.find(track => track.id === address.trackId)?.clips.find(clip => clip.id === address.clipId);
+    for (const track of timeline.tracks) {
+        const match = track.clips.find(clip => clip.ref === ref);
+        if (match) return match;
+    }
 }
 
 function matchingClips({ tracks }: ResolvedTimeline, matches: (clip: ResolvedClip) => boolean): ResolvedClip[] {
@@ -99,4 +100,115 @@ export function validateAlignment(spans: readonly AlignmentSpan[]): TimelineProb
 export function alignmentOf({ alignment }: ResolvedTimeline): AlignmentSpan[] {
     // An empty sequence lets comparison fall back to elapsed time for overlapping legacy shots.
     return validateAlignment(alignment) ? [] : alignment;
+}
+
+function cutTrack(cuts: readonly number[], duration: number): Track {
+    return { id: 'cuts', label: 'Cuts', kind: 'shot', clips: [0, ...cuts].map((start, i, all) => ({
+        id: `cut-${i}`, start, end: all[i + 1] ?? duration,
+    })) };
+}
+
+function resolveClip(c: Clip, track: ResolvedTrack, ref: string, start: number, end: number, clock: Clock, timebase: Timebase): ResolvedClip {
+    const clip: ResolvedClip = { id: String(c.id), ref, start, end };
+    for (const key of ['label', 'text', 'chapter', 'say', 'speaker'] as const) {
+        if (typeof c[key] === 'string') clip[key] = c[key];
+    }
+    if (clock === 'story') { clip.sourceStart = c.start; clip.sourceEnd = c.end; }
+    if (c.take !== undefined) clip.take = c.take;
+    if (c.seam !== undefined) clip.seam = c.seam;
+    if (c.speechStart != null) clip.speechStart = toFilm(c.speechStart, clock, timebase);
+    if (c.speechEnd != null) clip.speechEnd = toFilm(c.speechEnd, clock, timebase);
+    if (c.bars) clip.bars = c.bars;
+    if (c.media) clip.media = c.media;
+
+    // Legacy source is a component description, a declaration file or an audio path.
+    const [file, symbol] = c.source?.split(' · ') ?? [];
+    const implementation = c.file || (track.medium === 'video' && symbol && file);
+    if (implementation) {
+        clip.implementation = { file: implementation };
+        if (c.component || symbol) clip.implementation.symbol = c.component || symbol;
+    }
+    if (track.decl) clip.decl = { ...track.decl };
+    else if (file && (track.medium === 'text' || track.medium === 'data')) clip.decl = { file };
+    if (c.source && file !== implementation && file !== clip.decl?.file) clip.source = c.source;
+    return clip;
+}
+
+/** Resolve the legacy page tables without changing the shot sequence used for comparison. */
+export function assembleTimeline(details: ReviewDetails | null | undefined, cuts: readonly number[], timebase: Timebase, audioTracks: readonly Track[] = []): ResolvedTimeline {
+    const duration = timebase.totalFrames / timebase.outputFps;
+    const timeline: ResolvedTimeline = {
+        schema: 2, clock: 'film', timebase, duration, cuts: cuts.map(t => toFilm(t, 'page', timebase)),
+        alignment: [], tracks: [], problems: [], capabilities: { clipPicking: false, layerFiltering: false },
+    };
+    const { tracks, problems, alignment } = timeline;
+    const hasVoice = audioTracks.some(t => t.kind === 'voice');
+    const page = details?.tracks?.filter(t => !(hasVoice && t.kind === 'voice' && t.auto));
+    const sources = page ?? [cutTrack(timeline.cuts, duration)];
+    const clock = page ? normalizeClock(details?.clock) : 'film';
+    const reserved = new Set([...sources, ...audioTracks].filter(t => !isReviewTrack(t)).map(t => t.id));
+    const tagged = new Map<string, ResolvedTrack>();
+    const ids = new Map<string, Set<string>>();
+    const refs = new Set<string>();
+
+    function reference(trackId: string, id: string, tag: string) {
+        // Preserve the original ids even for malformed input. Ref lookup uses the
+        // published value, so a literal "%2F" or "~2" cannot hide another clip.
+        const trackIds = ids.get(trackId) ?? new Set<string>();
+        ids.set(trackId, trackIds);
+        const base = clipRef(trackId.replaceAll('/', '%2F') || '_', id.replaceAll('/', '%2F') || '_');
+        let ref = base;
+        for (let n = 2; refs.has(ref); n++) ref = `${base}~${n}`;
+        if (trackIds.has(id)) problems.push({ code: 'clip.duplicateId', severity: 'warning', trackId, clipRef: ref, params: { id } });
+        if (!id || id.includes('/')) problems.push({ code: 'clip.invalidId', severity: 'warning', trackId, clipRef: ref, params: { id } });
+        if (!trackId || trackId.includes('/') || tag.includes('/')) problems.push({ code: 'track.invalidId', severity: 'warning', trackId, clipRef: ref, params: { tag: tag || trackId } });
+        refs.add(ref);
+        trackIds.add(id);
+        return ref;
+    }
+
+    function add(source: Track, origin: ResolvedTrack['origin'], clock: Clock) {
+        const classification = classifyLegacyTrack(source);
+        if (!classification || !Array.isArray(source.clips)) return;
+        const video = classification.medium === 'video';
+        const main: ResolvedTrack = {
+            ...classification, id: source.id, label: typeof source.label === 'string' ? source.label : source.id,
+            origin, order: 0, overlap: 'allow', clips: [],
+            ...(source.declFile && { decl: { file: source.declFile } }),
+        };
+        tracks.push(main);
+        if (video) timeline.primaryVideoTrackId ??= main.id;
+
+        for (const c of source.clips) {
+            const id = String(c.id);
+            const start = toFilm(c.start, clock, timebase), end = toFilm(c.end, clock, timebase);
+            if (!Number.isFinite(c.start) || !Number.isFinite(c.end) || !Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
+                problems.push({ code: 'clip.invalidTime', severity: 'warning', trackId: main.id, params: { id } });
+                continue;
+            }
+            let track = main;
+            const tag = video && typeof c.track === 'string' ? c.track : '';
+            if (tag && tag !== 'main' && tag !== main.id) {
+                if (reserved.has(tag)) {
+                    problems.push({ code: 'track.conflict', severity: 'warning', trackId: main.id, params: { id, tag } });
+                } else {
+                    if (!tagged.has(tag)) {
+                        const layer: ResolvedTrack = { ...main, id: tag, role: tag, label: tag, order: tagged.size + 1, clips: [] };
+                        tagged.set(tag, layer);
+                        tracks.push(layer);
+                    }
+                    track = tagged.get(tag)!;
+                }
+            }
+
+            const ref = reference(track.id, id, tag);
+            track.clips.push(resolveClip(c, track, ref, start, end, clock, timebase));
+            if (video) alignment.push({ id, start, end, clipRef: ref });
+        }
+    }
+    for (const source of sources) add(source, page ? 'page' : 'inferred', clock);
+    for (const source of audioTracks) add(source, 'profile', 'film');
+    const problem = validateAlignment(alignment);
+    if (problem) problems.push(problem);
+    return timeline;
 }

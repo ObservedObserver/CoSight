@@ -1,6 +1,7 @@
 import type { Browser, Page } from 'playwright-core';
 import type { Structure, Fingerprint } from '../../types/comparison.js';
 import type { ProjectConfig } from '../../types/project.js';
+import { readReviewPage } from './review-page.mjs';
 import { msg } from './i18n.mjs';
 import { normalizeClock, toFilm } from '../../templates/vk-timeline.mjs';
 /**
@@ -188,42 +189,22 @@ export async function recapture(browser: Browser, cfg: ProjectConfig, fp: Finger
  *   subs, chapters, headlines, annotations: [{ id, label, text?, start, end }] } }
  */
 export async function readStructure(browser: Browser, cfg: ProjectConfig, { onError = () => {} }: { onError?: (text: string) => void } = {}): Promise<Structure> {
-    const base = cfg.url.replace(/\/$/, '');
-    let probe;
-    try {
-        const r = await fetch(base + '/__vk/probe-url', { signal: AbortSignal.timeout(5000) });
-        probe = r.ok && /json/.test(r.headers.get('content-type') || '') ? (await r.json()).url : null;
-    } catch { probe = null; }
-    if (!probe) return { ok: false, reason: msg('probe.missing'), tracks: {} };
-    const outFps = cfg.fps ?? 60;
-    const srcFps = cfg.speed ? outFps / cfg.speed : null;
-    const p = await openPage(browser, { ...cfg, query: { ...cfg.query, review: '1' } }, { t: 0, fps: srcFps, size: cfg.size || [1920, 1080], onError });
-    try {
-        const got = await p.page.evaluate(async (url: string) => {
-            let auto;
-            try { auto = (await import(url)).default; } catch (e) { return { ok: false, reason: String(e instanceof Error ? e.message : String(e)) }; }
-            const d = window.__director, details = window.__reviewDetails;
-            return { ok: !!details && Array.isArray(details.tracks), reason: auto?.reason || '', details,
-                lead: Number(d.lead || 0), sourceFps: d.fps, totalFrames: d.totalFrames };
-        }, probe);
-        if (!got.ok || !got.details) return { ok: false, reason: got.reason?.key ? msg(got.reason.key, ...got.reason.args) : got.reason || msg('probe.unreadable'), tracks: {} };
-        const { lead, sourceFps, totalFrames } = got;
-        const outputFps = cfg.speed ? outFps : sourceFps;
-        const timebase = { lead, sourceFps, outputFps, totalFrames };
-        const clock = normalizeClock(got.details.clock);
-        const tracks: Structure['tracks'] = {};
-        for (const track of got.details.tracks) {
-            if (!track?.id || !Array.isArray(track.clips)) continue;
-            tracks[track.id] = track.clips.map((c) => ({
-                id: String(c.id), label: c.label ?? '', ...(c.text != null && { text: c.text }),
-                start: +toFilm(Number(c.start), clock, timebase).toFixed(3), end: +toFilm(Number(c.end), clock, timebase).toFixed(3),
-                ...(c.file && { file: c.file }), ...(c.chapter && { chapter: c.chapter }), ...(c.source && { source: c.source }), ...(c.take && { take: c.take }),
-            }));
-        }
-        return { ok: true, reason: '', duration: +(totalFrames / outputFps).toFixed(3), tracks };
-    } finally {
-        await p.page.close();
+    const got = await readReviewPage(browser, cfg, { requireProbe: true, onError });
+    if (!got) return { ok: false, reason: msg('probe.missing'), tracks: {} };
+    const { reason, details, timebase } = got;
+    if (!details) return { ok: false, reason: typeof reason === 'string' ? reason || msg('probe.unreadable') : msg(reason.key, ...reason.args), tracks: {} };
+    const { totalFrames, outputFps } = timebase;
+    const clock = normalizeClock(details.clock);
+    const tracks: Structure['tracks'] = {};
+    for (const track of details.tracks) {
+        if (!track?.id || !Array.isArray(track.clips)) continue;
+        tracks[track.id] = track.clips.map((c) => ({
+            id: String(c.id), label: c.label ?? '', ...(c.text != null && { text: c.text }),
+            start: +toFilm(Number(c.start), clock, timebase).toFixed(3), end: +toFilm(Number(c.end), clock, timebase).toFixed(3),
+            ...(c.file && { file: c.file }), ...(c.chapter && { chapter: c.chapter }), ...(c.source && { source: c.source }), ...(c.take && { take: c.take }),
+        }));
     }
+    return { ok: true, reason: '', duration: +(totalFrames / outputFps).toFixed(3), tracks };
 }
 
 const fpDir = (root: string) => path.join(root, '.video-kit', 'fingerprints');

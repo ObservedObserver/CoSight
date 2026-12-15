@@ -6,7 +6,7 @@ import { Rerender } from './scenes/c2_cache';
 import { Subtitles } from './subs';
 import { at, VO_TOTAL } from './vo';
 
-type Shot = { id: string; from: number; to: number; C: React.ComponentType<{ from: number; to: number }> };
+type Shot = { id: string; from: number; to: number; track?: string; C: React.ComponentType<{ from: number; to: number }> };
 
 /**
  * The shot list: what is on screen from when to when, on the film clock (seconds). Cuts sit on the narration

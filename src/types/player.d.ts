@@ -18,7 +18,7 @@ export interface ExtraTimeline {
 export interface Target extends Clip { track: string; kindLabel?: string }
 export interface PastTree { id: string; url: string; audioUrl: string | null }
 export type ProbeMessage = string | { key: string; args: unknown[] };
-export interface ProbeResult { ok: boolean; reason?: ProbeMessage; problems?: ProbeMessage[] }
+export interface ProbeResult { ok: boolean; reason?: ProbeMessage; problems?: ProbeMessage[]; timelineProblems?: import('./timeline.js').TimelineProblem[] }
 export type Inspector = ReturnType<typeof import('../templates/vk-review-inspector.js').mountInspector>;
 export type Picker = ReturnType<typeof import('../templates/vk-review-pick.js').mountPicker>;
 export type Comparison = ReturnType<typeof import('../templates/vk-review-compare.js').mountCompare>;

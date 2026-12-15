@@ -10,23 +10,25 @@ import { deps, pool, readJson, sha, writeJsonAtomic } from './core.mjs';
 
 import { matchingMix, editorManifest } from './mix-editor.mjs';
 
-export async function waveform(file: string, ffmpeg: string, cacheDir: string): Promise<Wave> {
+export async function waveform(file: string, ffmpeg: string, cacheDir: string | null): Promise<Wave> {
     const stat = fs.statSync(file);
     const key = sha(['peaks-v1', file, stat.size, stat.mtimeMs]);
-    const cached = path.join(cacheDir, `${key}.json`);
-    const saved = readJson<Wave>(cached);
+    const cached = cacheDir && path.join(cacheDir, `${key}.json`);
+    const saved = cached && readJson<Wave>(cached);
     if (saved) return saved;
+    let bytes = 0;
     const samples = await new Promise<Buffer>((resolve, reject) => {
         const p = spawn(ffmpeg, ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', '2000', '-f', 'f32le', 'pipe:1']);
-        const chunks: Buffer[] = []; let bytes = 0, err = '';
+        const chunks: Buffer[] = []; let err = '';
         const timer = setTimeout(() => p.kill(), 60000);
         p.on('error', reject);
-        p.stdout.on('data', b => { bytes += b.length; if (bytes > 80e6) p.kill(); else chunks.push(b); });
+        p.stdout.on('data', b => { bytes += b.length; if (bytes > 80e6) p.kill(); else if (cached) chunks.push(b); });
         p.stderr.on('data', b => { err = (err + b).slice(-500); });
         p.on('close', code => { clearTimeout(timer); code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(err || 'waveform decode failed')); });
     });
+    const n = Math.floor(bytes / 4);
+    if (!cacheDir || !cached) return { duration: n / 2000, peaks: [] };
     const bins = [], stride = 80; // 25 overview peaks / second; display only, never used for editing.
-    const n = Math.floor(samples.length / 4);
     for (let a = 0; a < n; a += stride) {
         let peak = 0;
         for (let i = a; i < Math.min(n, a + stride); i++) peak = Math.max(peak, Math.abs(samples.readFloatLE(i * 4)));
@@ -85,31 +87,31 @@ export function prompterScript(cfg: ProjectConfig, audioPath: string | null, exp
     return file ? { source: path.relative(cfg.dir, file), lines: read(file) } : null;
 }
 
-export async function buildReviewData(cfg: ProjectConfig, audioPath: string | null, { script }: { script?: string } = {}) {
-    // Backward-compatible display strings in the stored data have a fixed language.
-    const legacy = (key: string, ...args: unknown[]) => translate('en', key, ...args);
+// Backward-compatible display strings in the stored data have a fixed language.
+const legacy = (key: string, ...args: unknown[]) => translate('en', key, ...args);
+function warn(data: ReviewData, key: string, ...args: unknown[]) {
+    data.warningMessages.push([key, ...args]);
+    data.warnings.push(legacy(key, ...args));
+}
+
+// The CLI needs the same measured durations, without writing review snapshots or waveform caches.
+export async function profileData(cfg: ProjectConfig, audioPath: string | null, mode: 'timeline' | 'review') {
     const profiles = cfg.review?.profiles || [];
     const profile = profiles.find(p => audioPath && path.resolve(cfg.dir, p.audio) === audioPath &&
         Object.entries(p.query || {}).every(([k, v]) => String(cfg.query[k] ?? '') === String(v)));
     const data: ReviewData = { version: 1, clock: 'film', generatedAt: new Date().toISOString(), audio: audioPath ? path.relative(cfg.dir, audioPath) : null, tracks: [], warnings: [], warningMessages: [] };
-    // Keep the original fields for older review pages. New pages localize from keys,
-    // since a single data file can be read by multiple reviewers.
-    function warn(key: string, ...args: unknown[]) {
-        data.warningMessages.push([key, ...args]);
-        data.warnings.push(legacy(key, ...args));
-    }
     if (!profile) {
-        warn('data.noProfile');
+        warn(data, 'data.noProfile');
     } else {
         const voice: { lines: VoiceLine[]; speed?: number } | null = readJson(path.resolve(cfg.dir, profile.voice));
         const meta: { lines: { id: string; take?: string; who?: string }[] } | null = profile.meta ? readJson(path.resolve(cfg.dir, profile.meta)) : null;
         const byId = new Map((meta?.lines || []).map(l => [l.id, l]));
-        if (!voice?.lines) warn('data.voiceMissing');
+        if (!voice?.lines) warn(data, 'data.voiceMissing');
         else if (Math.abs(Number(voice.speed ?? 1) - Number(cfg.speed ?? 1)) > 1e-6) {
-            warn('data.speed');
+            warn(data, 'data.speed');
         } else {
             data.speed = voice.speed ?? 1;
-            const cache = path.join(cfg.dir, '.video-kit', 'review-waveforms');
+            const cache = mode === 'review' ? path.join(cfg.dir, '.video-kit', 'review-waveforms') : null;
             const ffmpeg = deps(cfg.dir).ffmpeg;
             const clips = await pool(voice.lines, 3, async (l, i) => {
                 const extra = byId.get(l.id);
@@ -127,17 +129,17 @@ export async function buildReviewData(cfg: ProjectConfig, audioPath: string | nu
             });
             for (const speaker of [...new Set(clips.map(c => c.speaker))]) {
                 const speakerName = profile.speakers?.[speaker] || (speaker === 'N' ? null : speaker);
-                data.tracks.push({ id: `voice-${speaker}`, speakerName, label: legacy('track.voice') + ' · ' + (speakerName ?? legacy('data.narrator')),
+                data.tracks.push({ id: `voice-${speaker}`, ...(mode === 'timeline' && { declFile: profile.voice }), speakerName, label: legacy('track.voice') + ' · ' + (speakerName ?? legacy('data.narrator')),
                     kind: 'voice', clips: clips.filter(c => c.speaker === speaker) });
             }
             const absent = clips.filter(c => c.missingWave).length;
-            if (absent) warn('data.wave', absent);
+            if (absent) warn(data, 'data.wave', absent);
             if (profile.music) {
                 const file = path.resolve(cfg.dir, profile.music);
                 const clip: Clip = { id: 'music-bed', label: legacy('track.music'), kind: 'music', start: 0, end: Math.max(...clips.map(c => c.end)), source: profile.music };
                 try { clip.wave = await waveform(file, ffmpeg, cache); clip.end = clip.wave.duration; }
-                catch { warn('data.music'); }
-                data.tracks.push({ id: 'music', label: legacy('track.music'), kind: 'music', clips: [clip] });
+                catch { warn(data, 'data.music'); }
+                data.tracks.push({ id: 'music', ...(mode === 'timeline' && cfg.configFile && { declFile: path.relative(cfg.dir, cfg.configFile) }), label: legacy('track.music'), kind: 'music', clips: [clip] });
             }
             const report = profile.report ? readJson<MixReport>(path.resolve(cfg.dir, profile.report)) : null;
             if (report) {
@@ -151,18 +153,23 @@ export async function buildReviewData(cfg: ProjectConfig, audioPath: string | nu
             }
         }
     }
+    return data;
+}
+
+export async function buildReviewData(cfg: ProjectConfig, audioPath: string | null, { script }: { script?: string } = {}) {
+    const data = await profileData(cfg, audioPath, 'review');
     try {
         const found = prompterScript(cfg, audioPath, script);
         const voiceLines = data.tracks.filter(t => t.kind === 'voice').flatMap(t => t.clips).filter(c => c.text)
             .map(c => ({ start: c.speechStart ?? c.start, end: c.speechEnd ?? c.end, text: String(c.text).replace(/[{}]/g, '') }));
         if (found?.lines.length) data.prompter = found;
         else if (voiceLines.length) data.prompter = { sourceKey: 'data.source', source: legacy('data.source'), lines: voiceLines.sort((a, b) => a.start - b.start) };
-    } catch (e) { if (e instanceof Error && 'missingScript' in e && e.missingScript) warn('data.scriptMissing', e.missingScript); else warn('data.script', errorMessage(e)); }
+    } catch (e) { if (e instanceof Error && 'missingScript' in e && e.missingScript) warn(data, 'data.scriptMissing', e.missingScript); else warn(data, 'data.script', errorMessage(e)); }
     const editable = matchingMix(cfg, audioPath);
     if (editable) {
         if ([editable.voice, editable.music, editable.adapter].filter((x): x is string => !!x).every(file => fs.existsSync(file))) {
             data.mixEditor = editorManifest(editable);
-        } else warn('data.stems');
+        } else warn(data, 'data.stems');
     }
     const filename = `vk-review-data-${sha([cfg.query, audioPath, cfg.speed, script || null])}.json`;
     const dir = path.join(cfg.dir, '.video-kit', 'review-data');
