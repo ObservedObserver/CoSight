@@ -23,11 +23,13 @@ CoSight waits for `ready` before requesting frames. It captures each frame after
 | `fps` | Yes | Frame rate of the page clock. |
 | `totalFrames` | Yes | Number of frames in this composition. |
 | `setFrame(f)` | Yes | Draw frame `f`. Resolve the promise only after asynchronous content has loaded and the DOM has settled. |
-| `cuts` | No | Shot boundaries in seconds. CoSight splits work here for parallel rendering and segment caching. |
+| `cuts` | No | Shot boundaries in page seconds. CoSight splits work here for parallel rendering and segment caching. |
 | `width`, `height` | No | Dimensions in pixels when the project omits `size`. |
-| `duration`, `lead` | No | Total duration and the delay before the story clock starts, both in seconds. The review timeline uses these values. |
+| `duration`, `lead` | No | Total duration and the delay before the story starts, both in page seconds. Story time is page time minus `lead` (default 0). |
 | `cues` | No | Audio cues registered during rendering and written alongside the film. |
 | `pure` | No | Set to `true` if every frame depends only on time and can be drawn without stepping through earlier frames. |
+
+When using `mountFilm`, write `Composition.cuts` in story seconds, just like `SHOTS.from`. The runtime adds `lead` when publishing `window.__director.cuts`. With a 2-second lead, a cut at story second 3 appears at page second 5. If you publish `__director` yourself, supply 5 directly.
 
 ## Make frames reproducible
 

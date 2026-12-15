@@ -9,11 +9,11 @@ export type Composition = {
     /** Seconds. */
     duration: number;
     fps?: number;
-    /** Scene cut times in seconds: safe split points for parallel rendering. */
+    /** Scene cuts in story seconds (SHOTS.from). mountFilm adds lead to publish page-time split points. */
     cuts?: number[];
     width?: number;
     height?: number;
-    /** Seconds of film before the story's clock starts; scenes see film time − lead. */
+    /** Page seconds before the story starts. Scenes see page time − lead. */
     lead?: number;
     /** Awaited before the first frame (preload images, decode fonts, warm up WebGL). */
     prepare?: () => Promise<unknown>;
@@ -91,7 +91,7 @@ export async function mountFilm(options: MountOptions) {
     director.fps = Number(params.get('fps') ?? comp.fps ?? 60);
     director.duration = comp.duration;
     director.lead = comp.lead ?? 0;
-    director.cuts = comp.cuts ?? [];
+    director.cuts = (comp.cuts ?? []).map(c => c + director.lead);
     director.width = comp.width ?? 1920;
     director.height = comp.height ?? 1080;
     director.renderMode = renderMode;

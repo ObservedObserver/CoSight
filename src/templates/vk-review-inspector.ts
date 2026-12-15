@@ -1,7 +1,9 @@
 import type { Edit, DraftNote, Wave, Director, Clip, Track, ReviewDetails, ReviewData } from '../types/review.js';
 import type { ProbeResult, InspectorApi } from '../types/player.js';
+import type { Timebase } from '../types/timeline.js';
 import { $, node } from './vk-review-dom.js';
 import { msg, htmlText } from './vk-review-i18n.mjs';
+import { frameAt, normalizeClock, toFilm } from './vk-timeline.mjs';
 /** Timeline inspection and optional project-specific audio controls. */
 export function mountInspector(api: InspectorApi) {
     const side = $('side'), notesPane = node('div'); notesPane.id = 'notes-pane';
@@ -98,20 +100,23 @@ export function mountInspector(api: InspectorApi) {
         return data.warningMessages.filter(([key]) => !wired || key !== 'data.noProfile').map(args => msg(...args));
     }
 
+    let timebase: Timebase;
     function rebuild() {
         const d = api.director(); if (!d) return;
         const info = api.details();
         seenDirector = d; seenDetails = info; seenError = api.error();
-        const factor = d.fps / api.fps();
-        const sourceTime = (t: number) => (Number(t) + Number(d.lead || 0)) * factor;
+        timebase = { lead: Number(d.lead || 0), sourceFps: d.fps, outputFps: api.fps(), totalFrames: d.totalFrames };
+        const factor = timebase.sourceFps / timebase.outputFps;
         basic = !info?.tracks;
+        const clock = basic ? 'page' : normalizeClock(info?.clock);
+        const sourceTime = (t: number) => toFilm(Number(t), clock, timebase);
         let sourceTracks: Track[] = info?.tracks || [{ id: 'cuts', label: msg('timeline.cuts'), kind: 'shot', clips: [0, ...(d.cuts || [])].map((start, i, a) => ({ id: `cut-${i}`, label: msg('timeline.clip', i + 1), start, end: a[i + 1] ?? d.totalFrames / d.fps, kind: 'shot', context: msg('timeline.unnamed') })) }];
         // A project that lists its voice segments in video-kit.json (review.profiles) keeps that lane; the page's own
         // voice lines are the fallback every film has.
         if (audioData?.tracks?.some(t => t.kind === 'voice')) sourceTracks = sourceTracks.filter(t => !(t.kind === 'voice' && t.auto));
         tracks = sourceTracks.map(tr => ({ ...tr, clips: tr.clips.map(c => ({ ...c, sourceStart: c.start, sourceEnd: c.end, start: sourceTime(c.start), end: sourceTime(c.end) })) }));
         tracks.push(...(audioData?.tracks || []), ...(api.extraTracks?.() || []));
-        attachStems(factor, Number(d.lead || 0));
+        attachStems(factor, timebase.lead);
         seenExtra = api.extraVersion?.(); seenAuto = api.auto?.();
         const order: Record<string, number> = { diff: -2, chapter: -1, shot: 0, voice: 1, take: 2, music: 3, text: 4, marker: 5 };   // changes since the last round on top
         tracks.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
@@ -447,8 +452,14 @@ export function mountInspector(api: InspectorApi) {
     });
     new ResizeObserver(resize).observe(scroll);
 
+    // A saved note can be a few milliseconds before the frame it displays.
+    function atFrame(t: number) {
+        const time = frameAt(t, timebase) / timebase.outputFps;
+        return (c: Clip) => c.start <= time && time < c.end;
+    }
     function updateActive(t: number) {
-        const active = flat.filter(c => c.start <= t && c.end > t && c.kind !== 'music');
+        const inside = atFrame(t);
+        const active = flat.filter(c => inside(c) && c.kind !== 'music');
         $('now-time').textContent = api.tc(t);
         const key = active.map(c => c.key).join('|') + '#' + (selected?.key || ''); if (key === activeKey) return; activeKey = key;
         $('active-clips').replaceChildren(...active.map(c => {
@@ -667,8 +678,8 @@ export function mountInspector(api: InspectorApi) {
         tab, current: () => currentTab,
         /** What the timeline has at film time t, for a note written there (nothing when only cut points are known). */
         contextAt(t: number) {
-            if (basic) return {};
-            const inside = (c: Clip) => c.start <= t + 1e-3 && c.end > t + 1e-3;
+            if (basic || !mounted) return {};
+            const inside = atFrame(t);
             const of = (pick: (track: Track) => boolean) => tracks.filter(pick).flatMap(tr => tr.clips).find(inside);
             const shot = of(tr => tr.kind === 'shot'), voice = of(tr => tr.kind === 'voice'), chapter = of(tr => tr.kind === 'chapter'), sub = of(tr => tr.id === 'subs');
             return {

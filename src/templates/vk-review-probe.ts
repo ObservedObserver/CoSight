@@ -13,7 +13,7 @@ import type { ProbeMessage } from '../types/player.js';
  * Served by the kit's Vite plugin as a virtual module, so these imports are the same module instances the film uses.
  * A project that sets window.__reviewDetails itself keeps its own version. A composition that does not play src/film.tsx
  * (covers, a short cut with its own shot list) is recognised by its cut points and left on the basic cut view.
- * All times here are on the page ("source") clock; the review page converts them to film time.
+ * The probe labels story times as "source" for compatibility. The review page converts them to film time.
  */
 // The four lines marked vk:… hold the default layout. A project that sets "layout" in video-kit.json gets them
 // rewritten by the plugin when it serves this module (import.meta.glob only takes literals).
@@ -56,9 +56,12 @@ async function build() {
     const shots = Array.isArray(film?.SHOTS) ? film.SHOTS.filter(s => s && num(s.from) && num(s.to) && s.to > s.from) : [];
     if (!shots.length) return { ok: false, reason: msg('probe.shots', rel(LAYOUT.film)) };
     // Is this composition that film? Its cut points are the shot starts, and it is as long as the shot list.
-    const duration = num(d.duration) ? d.duration : d.totalFrames / d.fps - (d.lead || 0);
+    const lead = Number(d.lead || 0);
+    const duration = num(d.duration) ? d.duration : d.totalFrames / d.fps - lead;
     const mine = shots.slice(1).map(s => s.from), cuts = d.cuts || [];
-    const sameCuts = mine.length === cuts.length && mine.every((c, i) => Math.abs(c - cuts[i]) < 0.02);
+    // Older hand-written directors publish the whole list in story seconds.
+    const matches = (offset: number) => mine.every((c, i) => Math.abs(c + offset - cuts[i]) < 0.02);
+    const sameCuts = mine.length === cuts.length && (matches(lead) || (lead !== 0 && matches(0)));
     const sameLength = Math.abs((num(film?.FILM_DURATION) ? film.FILM_DURATION : shots.at(-1)!.to) - duration) < 0.12;
     if (!sameCuts || !sameLength) return { ok: false, reason: msg('probe.wrongCut', rel(LAYOUT.film)) };
 

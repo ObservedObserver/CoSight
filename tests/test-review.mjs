@@ -11,6 +11,7 @@ const { createServer } = await import(path.join(NM, 'vite/dist/node/index.js'));
 (await import('../scripts/lib/env.mjs')).useBrowsers();   // before playwright-core loads: it reads the folder once
 const { chromium } = (await import(path.join(NM, 'playwright-core/index.js'))).default;
 const { UI_FILES } = await import(path.join(KIT, 'scripts/lib/i18n.mjs'));
+const { readStructure } = await import(path.join(KIT, 'scripts/lib/fingerprint.mjs'));
 const videoKit = (await import(path.join(KIT, 'vite-plugin.mjs'))).default;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const vk = (...args) => new Promise((res) => { const p = spawn('node', [path.join(KIT, 'scripts/vk.mjs'), ...args, '--project', FX], { stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('close', (code) => res({ code, out: o.trim() })); });
@@ -19,7 +20,74 @@ const ok = (name, cond, detail = '') => { if (!cond) fails++; console.log(`${con
 const cd = path.join(FX, 'src/shots_cd.tsx');
 const orig = fs.readFileSync(cd, 'utf8');
 fs.rmSync(path.join(FX, '.video-kit'), { recursive: true, force: true });
-const server = await createServer({ configFile: path.join(FX, 'vite.config.mjs'), logLevel: 'error', plugins: [videoKit()] });
+// Only the clock cases expose the fixture's shots to the probe and use the starter runtime.
+const clockFixture = {
+    name: 'fixture-review-clocks',
+    transform(code, id) {
+        if (id !== path.join(FX, 'src/film.tsx')) return;
+        return code + `
+            const reviewShots = new URLSearchParams(location.search).has('clockCase') && SHOTS.map((C, i) => ({
+                id: 'shot-' + i, from: i ? CUTS[i - 1] : 0, to: CUTS[i] ?? TOTAL, C,
+            }));
+            export { reviewShots as SHOTS };`;
+    },
+    transformIndexHtml(html, { originalUrl }) {
+        if (!originalUrl?.includes('clockCase=')) return;
+        return html.replace('src="/src/main.tsx">', `>
+            import { mountFilm } from '/@fs/${KIT}/runtime/mount.tsx';
+            import { TOTAL, CUTS } from '/src/film.tsx';
+            const mode = new URLSearchParams(location.search).get('clockCase');
+            const d = await mountFilm({ load: () => ({ component: () => null, duration: TOTAL, cuts: CUTS, lead: 2 }) });
+            if (mode === 'legacy') d.cuts = CUTS;
+            if (mode === 'mixed') d.cuts[1] = CUTS[1];
+            if (mode === 'film' || mode === 'page') {
+                const start = mode === 'film' ? 200 / 60 : 5;
+                window.__reviewDetails = { clock: mode, tracks: [{ id: 'shots', kind: 'shot', label: 'Shots',
+                    clips: [{ id: 'manual', kind: 'shot', label: 'Manual', start, end: start + 1 }] }] };
+            }
+        `);
+    },
+};
+async function checkClocks(browser, origin) {
+    const page = await browser.newPage();
+    // setFrame can still be settling the previous seek. Read the result only after it moves.
+    const nextFrame = async () => (await page.waitForFunction(() => document.querySelector('#frame').contentWindow.__director.frame)).jsonValue();
+    for (const [clockCase, speed] of [['auto', 1], ['auto', 1.5], ['film', 1.5], ['page', 1.5], ['mixed', 1.5], ['legacy', 1.5]]) {
+        const query = { clockCase }, fps = 60, expected = speed === 1 ? 300 : 200;
+        const params = new URLSearchParams({ page: new URLSearchParams(query), fps: fps / speed, outfps: fps });
+        await page.goto(origin + '/__vk/review?' + params);
+        await page.waitForFunction(() => document.querySelector('#frame').contentWindow.__reviewAuto);
+        const auto = await page.evaluate(() => document.querySelector('#frame').contentWindow.__reviewAuto.ok);
+        ok(`probe at lead 2, ${speed}× (${clockCase})`, auto === (clockCase !== 'mixed'));
+        if (clockCase === 'legacy') continue;   // compatibility applies to probe validation only
+        await page.keyboard.press(']');
+        const bar = await nextFrame();
+        await page.keyboard.press('[');
+        await page.waitForFunction(() => document.querySelector('#frame').contentWindow.__director.frame === 0);
+        const id = clockCase === 'auto' ? 'shot-1' : clockCase === 'mixed' ? 'cut-1' : 'manual';
+        await page.fill('#assembly-search', id);
+        await page.locator('#search-results button').click();
+        const lane = await nextFrame();
+        ok(`${clockCase} lane and playback cut agree at ${speed}×`, bar === expected && lane === bar, `bar ${bar}, lane ${lane}, expected ${expected}`);
+        if (clockCase === 'mixed') continue;   // wrong composition, only page cuts are available
+        const structure = await readStructure(browser, { dir: FX, url: origin, query, fps, speed });
+        const shot = structure.tracks.shots?.find(c => c.id === id);
+        ok(`${clockCase} structure agrees at ${speed}×`, structure.ok && Math.round(shot?.start * fps) === expected, structure.reason);
+        if (clockCase === 'auto' && speed === 1.5) {
+            await page.click('#notes-tab');
+            await page.fill('#text', 'fractional cut');
+            const posted = page.waitForRequest(r => r.url().endsWith('/__vk/notes') && r.method() === 'POST');
+            await page.click('#save');
+            const [note] = (await posted).postDataJSON().notes;
+            ok('a note at 3.33 s resolves to the shot starting on frame 200', note.t === 3.33 && note.ctx?.shot?.id === id);
+            await page.click('.note .t');
+            await page.waitForFunction(() => document.querySelector('#assembly-canvas').getAttribute('aria-valuenow') === '3.33');
+            ok('jumping to the saved note keeps the same shot active', (await page.textContent('#active-clips')).includes(id));
+        }
+    }
+    await page.close();
+}
+const server = await createServer({ configFile: path.join(FX, 'vite.config.mjs'), logLevel: 'error', plugins: [videoKit(), clockFixture] });
 await server.listen();
 try {
     let r = await vk('check');
@@ -77,6 +145,7 @@ try {
     await page.click('#save');
     await page.waitForFunction(() => document.getElementById('copied').textContent.includes('已存入项目'));
     ok('manual round has its own agent feedback', (await vk('notes')).out.includes('[R3]'));
+    await checkClocks(browser, new URL(url).origin);
     await browser.close();
     r = await vk('notes', '--clear');
     const r2 = await vk('notes');

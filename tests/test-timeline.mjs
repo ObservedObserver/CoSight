@@ -28,6 +28,22 @@ for (const clock of ['source', undefined]) {
 }
 console.log('ok  story, page, film and legacy clocks');
 
+// The second shot starts at story 3, page 5. A 1.5× cut puts it at film 3.333… (frame 200).
+for (const [base, expected] of [[normal, 180], [{ ...normal, lead: 2 }, 300], [fast, 200]]) {
+    const start = toFilm(3, 'source', base);
+    const cut = toFilm(3 + base.lead, 'page', base);
+    assert.equal(start, cut);
+    assert.equal(start, toFilm(expected / base.outputFps, 'film', base));
+    for (const t of [start, cut, +start.toFixed(3), +start.toFixed(2)]) assert.equal(frameAt(t, base), expected);
+}
+for (let f = 0; f < normal.totalFrames; f++) {
+    const t = f / normal.outputFps;
+    assert.equal(frameAt(toFilm(t, 'source', normal), normal), f);
+    assert.equal(frameAt(+t.toFixed(2), normal), f);
+}
+assert.equal(frameAt((normal.totalFrames - 0.5) / normal.outputFps, normal), normal.totalFrames - 1);
+console.log('ok  shot, page cut, structure and rounded note agree at normal and accelerated speeds');
+
 const clip = (track, id, start, end) => ({ id, ref: clipRef(track, id), start, end });
 const first = clip('shots', 'intro', 0, 4);
 const desk = clip('shots', 'desk', 4, 7);

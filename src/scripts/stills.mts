@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { capture, deps, fmtS, launch, loadConfig, openPage, pageUrl, parseTime, parseTimes, pickWorkers, probeClock, shown, step, tc } from './lib/core.mjs';
 import { layoutFor, writeSheets } from './lib/sheetpage.mjs';
+import { frameAt } from '../templates/vk-timeline.mjs';
 
 /** A page positioned on the timeline; `at(f)` brings it to frame f the cheapest exact way. */
 function cursor(browser: Browser, cfg: ProjectConfig, clock: Clock, scale: number) {
@@ -50,11 +51,10 @@ function cursor(browser: Browser, cfg: ProjectConfig, clock: Clock, scale: numbe
 }
 
 /** Film seconds → render frame, clamped to the frames a render actually contains. */
-function frameAt(t: number, clock: Clock) {
-    const f = Math.round(t * clock.outFps);
-    const last = clock.info.total - 1;
-    if (f > last) console.error(`warning: ${t}s is past the end of the film (${(clock.info.total / clock.outFps).toFixed(2)} s); using the last frame`);
-    return Math.min(Math.max(0, f), last);
+function stillFrame(t: number, { info, srcFps, outFps }: Clock) {
+    // Warn at the first time that would round past the final frame.
+    if (t * outFps >= info.total - 0.5) console.error(`warning: ${t}s is past the end of the film (${(info.total / outFps).toFixed(2)} s); using the last frame`);
+    return frameAt(t, { sourceFps: srcFps, outputFps: outFps, lead: 0, totalFrames: info.total });
 }
 
 export async function stills(args: CliArgs) {
@@ -81,7 +81,7 @@ export async function stills(args: CliArgs) {
                 const c = cursor(browser, cfg, clock, scale);
                 try {
                     for (const t of g) {
-                        const p = await c.at(frameAt(t, clock));
+                        const p = await c.at(stillFrame(t, clock));
                         const buf = await capture(p.cdp, full ? { format: 'png', size: info.size, dsf: scale } : { quality: 90, size: info.size, dsf: scale });
                         fs.writeFileSync(path.join(dir, `${label}-${t.toFixed(3)}.${full ? 'png' : 'jpg'}`), buf);
                         shots.push({ t, buf });
@@ -112,7 +112,7 @@ export async function probe(args: CliArgs) {
     try {
         const clock = await probeClock(browser, cfg, { outFps: cfg.fps ?? null });
         const c = cursor(browser, cfg, clock, 1);
-        const p = await c.at(frameAt(t, clock));
+        const p = await c.at(stillFrame(t, clock));
         if (args.js) {
             // indirect eval: global scope; a returned promise is awaited by playwright
             const v = await p.page.evaluate((src: string) => (0, eval)(src), String(args.js));

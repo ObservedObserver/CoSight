@@ -2,6 +2,7 @@ import type { Edit, Region, DraftNote, Resolution, ReviewNote, Director } from '
 import type { Hooks, ExtraTimeline, Target, PastTree, Inspector, Picker, Comparison } from '../types/player.js';
 import { errorMessage, $ } from './vk-review-dom.js';
 import { msg, htmlText, catalogs, language, preferenceKey } from './vk-review-i18n.mjs';
+import { frameAt, toFilm } from './vk-timeline.mjs';
 
 document.documentElement.lang = language;
 document.title = 'CoSight · ' + msg('review');
@@ -108,6 +109,7 @@ $('audio-retry').onclick = () => {
 };
 const tc = (t: number) => { const c = Math.round(Math.max(0, t) * 100), m = Math.floor(c / 6000); return String(m).padStart(2, '0') + ':' + ((c - m * 6000) / 100).toFixed(2).padStart(5, '0'); };
 const perSec = () => outfps || D!.fps;
+const timebase = (d: Director) => ({ lead: d.lead || 0, sourceFps: d.fps, outputFps: perSec(), totalFrames: d.totalFrames });
 // A configured soundtrack is the clock, including while buffering. Never silently run ahead.
 // Extension points for the recorder module: it reacts to playback, pauses and jumps without owning the clock.
 const hooks: Hooks = { tick: [], pause: [], seek: [], frame: [], draw: [], fit: [] };
@@ -153,7 +155,8 @@ function cuts() {
   if (D.cuts !== cachedCutsSrc || ps !== cachedCutsPerSec) {
     cachedCutsSrc = D.cuts ?? null;
     cachedCutsPerSec = ps;
-    cachedCuts = (D.cuts || []).map((c) => c * D!.fps / ps);   // page seconds → film seconds
+    const base = timebase(D);
+    cachedCuts = (D.cuts || []).map(c => toFilm(c, 'page', base));
   }
   return cachedCuts;
 }
@@ -200,8 +203,9 @@ async function renderFrame(f: number) {
   }
 }
 function show(t: number) {
+  if (!D) return;
   cur = Math.max(0, Math.min(total - 1 / perSec(), t));
-  const f = Math.round(cur * perSec());
+  const f = frameAt(cur, timebase(D));
   const nextTime = tc(cur) + ' / ' + tc(total);
   if (nextTime !== lastTimeText) { $('time-cur').textContent = tc(cur); $('time-total').textContent = ' / ' + tc(total); lastTimeText = nextTime; markCurrentNote(); }
   if (f === last) { pendingFrame = null; return; }
