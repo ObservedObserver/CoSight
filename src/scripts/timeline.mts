@@ -1,12 +1,15 @@
-/** vk timeline [--at T | --from T --to T] [--track ID] [--role ROLE] [--clip REF] [--source FILE] [--media FILE] [--json] */
+/** vk timeline [--at T | --from T --to T] [--track ID] [--role ROLE] [--clip REF] [--note ID] [--source FILE] [--media FILE] [--json] */
 import fs from 'node:fs';
 import path from 'node:path';
+import type { ReviewNote } from '../types/review.js';
 import type { CliArgs } from '../types/project.js';
 import type { ResolvedClip, ResolvedTimeline, SourceLocation } from '../types/timeline.js';
-import { assembleTimeline, clipsAt, clipsOverlapping, findClip, frameAt, fromFilm } from '../templates/vk-timeline.mjs';
+import { assembleTimeline, clipsAt, clipsOverlapping, findClip, frameAt, fromFilm, noteClipTarget } from '../templates/vk-timeline.mjs';
 import { deps, launch, loadConfig, parseTime, resolveAudioInput, tc } from './lib/core.mjs';
+import { findNote } from './lib/review-status.mjs';
 import { profileData } from './lib/review-data.mjs';
 import { readReviewPage } from './lib/review-page.mjs';
+import { anchorLine, editLine } from './tools.mjs';
 
 // A literal match is only a hint. Index each local declaration file once, including duplicate ids.
 export function addLineHints(timeline: ResolvedTimeline, dir: string) {
@@ -124,8 +127,43 @@ export function formatTimeline(timeline: ResolvedTimeline, args: CliArgs) {
     return lines.join('\n');
 }
 
+// Resolve the saved identity first. Only shots can change tracks by gaining or losing a label.
+export function formatTimelineNote(timeline: ResolvedTimeline, note: ReviewNote, json = false) {
+    const { ctx, edit } = note;
+    const target: NonNullable<ReviewNote['ctx']>['target'] = noteClipTarget(note) ?? (ctx?.shot ? { ...ctx.shot, kind: 'shot', track: 'shots' }
+        : ctx?.voice ? { ...ctx.voice, kind: 'voice', track: 'voice' } : undefined);
+    const ref = target?.ref || (target?.track && target.id ? target.track + '/' + target.id : undefined);
+    let current = ref ? findClip(timeline, ref) : undefined;
+    const shot = target?.kind === 'shot' || target?.track === 'shots' || target?.track === 'broll'
+        || (!target?.kind && edit?.type === 'timing' && !timeline.tracks.some(tr => tr.id === edit.track) && !['chapters', 'subs', 'headlines', 'annotations'].includes(edit.track));
+    let status = current ? 'found' : ref ? 'missing' : 'unanchored';
+    const candidates = !current && shot && target?.id
+        ? timeline.alignment.flatMap(s => s.id === target.id && s.clipRef ? [s.clipRef] : []) : [];
+    if (candidates.length === 1) {
+        current = findClip(timeline, candidates[0]);
+        if (current) status = 'moved';
+    } else if (candidates.length > 1) status = 'ambiguous';
+    const changed = (from: number | undefined, now: number) => from != null && Math.abs(from - now) > 1 / timeline.timebase.outputFps + 1e-9;
+    const stale = current && edit?.type === 'timing' && (changed(edit.start?.from, current.start) || changed(edit.end?.from, current.end));
+    if (json) return JSON.stringify({ note, status, current: current ?? null, ...(candidates.length > 1 && { candidates }), ...(stale && { stale }) }, null, 2);
+    const lines = [`#${note.id} · R${note.round} · ${tc(note.t)}${note.to ? '–' + tc(note.to) : ''}  ${note.text}`];
+    const creation = [anchorLine(note), editLine(note)].filter(Boolean);
+    if (creation.length) lines.push('At creation:', ...creation.map(line => '  ' + line));
+    if (candidates.length > 1) lines.push(`Current: ${ref} not found. Multiple shots share this id: ${candidates.join(', ')}`);
+    else if (!current) lines.push(ref ? `Current: ${ref} not found` : 'No clip target recorded.');
+    else {
+        const { start, end, implementation, decl } = current;
+        lines.push(`Current: ${status === 'moved' ? ref + ' → ' : ''}${current.ref}  ${tc(start)}–${tc(end)}`);
+        if (implementation) lines.push('Implementation: ' + location(implementation));
+        if (decl) lines.push('Declaration: ' + location(decl));
+        if (stale) lines.push(`Stale timing proposal: the clip's timing has changed since the edit was proposed. Current start ${tc(start)}, end ${tc(end)}.`);
+    }
+    return lines.join('\n');
+}
+
 export default async function timeline(args: CliArgs) {
     const cfg = loadConfig(args);
+    const note = args.note === undefined ? null : findNote(cfg.dir, new URLSearchParams(cfg.query).toString(), String(args.note));
     const audioPath = resolveAudioInput(cfg, args.audio);
     const browser = await launch(deps(cfg.dir).chromium);
     const page = await readReviewPage(browser, cfg).finally(() => browser.close());
@@ -143,5 +181,5 @@ export default async function timeline(args: CliArgs) {
         result.problems.push({ code, severity: code === 'data.noProfile' ? 'info' : 'warning' });
     }
     addLineHints(result, cfg.dir);
-    console.log(formatTimeline(result, args));
+    console.log(note ? formatTimelineNote(result, note, !!args.json) : formatTimeline(result, args));
 }

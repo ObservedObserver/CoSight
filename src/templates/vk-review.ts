@@ -2,7 +2,7 @@ import type { Edit, Region, DraftNote, Resolution, ReviewNote, Director } from '
 import type { Hooks, ExtraTimeline, Target, PastTree, Inspector, Picker, Comparison } from '../types/player.js';
 import { errorMessage, $ } from './vk-review-dom.js';
 import { msg, htmlText, catalogs, language, preferenceKey } from './vk-review-i18n.mjs';
-import { frameAt, toFilm } from './vk-timeline.mjs';
+import { frameAt, sameAnchor, toFilm } from './vk-timeline.mjs';
 
 document.documentElement.lang = language;
 document.title = 'CoSight · ' + msg('review');
@@ -553,13 +553,20 @@ function resolutionBox(r: Resolution) {
   box.append(b, r.reply || (r.status === 'done' ? msg('status.applied') : ''));
   return box;
 }
+function anchorLabel(clip: Record<string, string | undefined>, field: 'target' | 'shot') {
+  const { id, label, kind, ref, role } = clip;
+  if (field === 'shot' && !ref) return id;
+  const video = field === 'shot' || kind === 'shot';
+  if (!video || !ref || !role || role === 'main') return label || id;
+  return (role === 'broll' ? msg('track.broll') : role) + ' · ' + (label || id);
+}
 // Small labels under a note saying what it points at; the picture-region one shows the box again when clicked.
 function anchorChips(n: Note) {
   const out = [], c = n.ctx || {}, chip = (text: string, title?: string) => { const e = document.createElement('span'); e.textContent = text; e.title = title || text; return e; };
   if (n.edit) { const e = chip(msg('edit.prefix') + (EDIT_NAMES[n.edit.type] || n.edit.type), msg('edit.hint')); e.style.color = 'var(--accent-l)'; out.push(e); }
-  if (c.target) out.push(chip(msg('notes.target') + (c.target.label || c.target.id), [c.target.kind, c.target.id, c.target.source].filter(Boolean).join(' · ')));
-  if (c.shot && c.shot.id !== c.target?.id) out.push(chip(msg('notes.shot') + c.shot.id, c.shot.source));
-  if (c.voice && c.voice.id !== c.target?.id) out.push(chip(msg('notes.voice') + c.voice.id, c.voice.text));
+  if (c.target) out.push(chip(msg('notes.target') + anchorLabel(c.target, 'target'), [c.target.kind, c.target.ref || c.target.id, c.target.source].filter(Boolean).join(' · ')));
+  if (c.shot && !sameAnchor(c.target, 'shot', c.shot)) out.push(chip(msg('notes.shot') + anchorLabel(c.shot, 'shot'), [c.shot.ref, c.shot.source].filter(Boolean).join(' · ')));
+  if (c.voice && !sameAnchor(c.target, 'voice', c.voice)) out.push(chip(msg('notes.voice') + c.voice.id, c.voice.text));
   if (n.region) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = msg('notes.region') + (n.region.el?.text ? msg('label.separator') + n.region.el.text.slice(0, 14) : '');
     b.title = [n.region.el?.text, n.region.el?.comp && '<' + n.region.el.comp + '>'].filter(Boolean).join(' ') || msg('notes.showRegion');
@@ -683,7 +690,7 @@ async function addNote() {
   const t = draftT ?? +cur.toFixed(2);
   if (draft?.text !== text || draft?.t !== t) {
     // what was under the playhead when this was written, so the agent knows which shot and line "here" is
-    const ctx = { ...(inspectorApi?.contextAt?.(t) || {}), ...(draftTarget && { target: { track: draftTarget.track, kind: draftTarget.kind, id: draftTarget.id, label: draftTarget.label, source: draftTarget.source } }) };
+    const ctx = { ...(inspectorApi?.contextAt?.(t) || {}), ...(draftTarget && { target: { track: draftTarget.track, kind: draftTarget.kind, id: draftTarget.id, ref: draftTarget.ref, role: draftTarget.role, label: draftTarget.label, source: draftTarget.source } }) };
     draft = { id: crypto.randomUUID(), t, text, audio: audioSrc || undefined, ...(draftTo !== null && draftTo > t && { to: draftTo }),
       ...(Object.keys(ctx).length && { ctx }), ...(draftRegion && { region: draftRegion }), ...(draftEdit && { edit: draftEdit }) };
   }
@@ -709,7 +716,7 @@ function pinRange(a: number, b: number) { draftT = +a.toFixed(2); draftTo = +b.t
 function openComposer() { pause(); inspectorApi?.tab?.('notes'); $('text').focus(); noteAt(); drawTrack(); }
 addEventListener('vk-note-target', (e) => {
   const c = e.detail; if (!c || round !== currentRound) return;
-  draftTarget = c; pinRange(c.start, c.end); openComposer();
+  draftEdit = null; draftTarget = c; pinRange(c.start, c.end); openComposer();
 });
 // A concrete change proposed from the timeline (改文字, 调时间, 停顿, 音量): a note that carries the proposal.
 addEventListener('vk-note-edit', (e) => {
@@ -734,7 +741,12 @@ function pickRegion() {
 $('pick-region').onmousedown = (e) => e.preventDefault();
 $('pick-region').onclick = pickRegion;
 $('copy').onclick = async () => {
-  const where = (n: Note) => [n.ctx?.target && msg('notes.targetCopy') + (n.ctx.target.label || n.ctx.target.id), n.ctx?.shot && msg('notes.shot') + n.ctx.shot.id, n.ctx?.voice && msg('notes.voice') + n.ctx.voice.id, n.region && msg('notes.region') + (n.region.el?.text ? msg('label.quote', n.region.el.text) : '')].filter(Boolean).join(' · ');
+  const where = ({ ctx, region }: Note) => [
+    ctx?.target && msg('notes.targetCopy') + anchorLabel(ctx.target, 'target'),
+    ctx?.shot && msg('notes.shot') + anchorLabel(ctx.shot, 'shot'),
+    ctx?.voice && msg('notes.voice') + ctx.voice.id,
+    region && msg('notes.region') + (region.el?.text ? msg('label.quote', region.el.text) : ''),
+  ].filter(Boolean).join(' · ');
   const txt = notes.map((n) => '[R' + round + ' · ' + (n.role || msg('notes.me')) + '] ' + tc(n.t) + (n.to ? '–' + tc(n.to) : '') + '  ' + n.text + (where(n) ? '  ' + msg('label.parens', where(n)) : '')).join('\n');
   try { await navigator.clipboard.writeText(txt); $('copied').textContent = msg('notes.copyDone', notes.length); } catch { $('copied').textContent = txt; }
 };

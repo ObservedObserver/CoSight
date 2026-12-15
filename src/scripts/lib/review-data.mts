@@ -129,7 +129,7 @@ export async function profileData(cfg: ProjectConfig, audioPath: string | null, 
             });
             for (const speaker of [...new Set(clips.map(c => c.speaker))]) {
                 const speakerName = profile.speakers?.[speaker] || (speaker === 'N' ? null : speaker);
-                data.tracks.push({ id: `voice-${speaker}`, ...(mode === 'timeline' && { declFile: profile.voice }), speakerName, label: legacy('track.voice') + ' · ' + (speakerName ?? legacy('data.narrator')),
+                data.tracks.push({ id: `voice-${speaker}`, declFile: profile.voice, speakerName, label: legacy('track.voice') + ' · ' + (speakerName ?? legacy('data.narrator')),
                     kind: 'voice', clips: clips.filter(c => c.speaker === speaker) });
             }
             const absent = clips.filter(c => c.missingWave).length;
@@ -139,7 +139,7 @@ export async function profileData(cfg: ProjectConfig, audioPath: string | null, 
                 const clip: Clip = { id: 'music-bed', label: legacy('track.music'), kind: 'music', start: 0, end: Math.max(...clips.map(c => c.end)), source: profile.music };
                 try { clip.wave = await waveform(file, ffmpeg, cache); clip.end = clip.wave.duration; }
                 catch { warn(data, 'data.music'); }
-                data.tracks.push({ id: 'music', ...(mode === 'timeline' && cfg.configFile && { declFile: path.relative(cfg.dir, cfg.configFile) }), label: legacy('track.music'), kind: 'music', clips: [clip] });
+                data.tracks.push({ id: 'music', ...(cfg.configFile && { declFile: path.relative(cfg.dir, cfg.configFile) }), label: legacy('track.music'), kind: 'music', clips: [clip] });
             }
             const report = profile.report ? readJson<MixReport>(path.resolve(cfg.dir, profile.report)) : null;
             if (report) {

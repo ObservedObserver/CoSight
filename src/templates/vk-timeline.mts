@@ -1,4 +1,4 @@
-import type { Clip, ReviewDetails, Track } from '../types/review.js';
+import type { Anchor, Clip, ReviewDetails, Track } from '../types/review.js';
 import type { AlignmentSpan, Clock, ResolvedClip, ResolvedTimeline, ResolvedTrack, Timebase, TimelineProblem } from '../types/timeline.js';
 
 type InputClock = Clock | 'source' | undefined;
@@ -35,6 +35,20 @@ export function parseClipRef(ref: string) {
     const parts = ref.split('/');
     if (parts.length !== 2 || !parts[0] || !parts[1]) return undefined;
     return { trackId: parts[0], clipId: parts[1] };
+}
+
+// Imported proposals can name a clip without the inspector's explicit anchor.
+export function noteClipTarget({ ctx, edit }: Anchor): NonNullable<Anchor['ctx']>['target'] {
+    if (ctx?.target) return ctx.target;
+    if (edit?.type === 'timing' || edit?.type === 'text') return { track: edit.track, id: edit.id };
+}
+
+/** Earlier notes may have only a kind (or a conventional track name) and a local id. */
+export function sameAnchor(target: NonNullable<Anchor['ctx']>['target'], kind: 'shot' | 'voice', clip: Record<string, string>) {
+    if (!target) return false;
+    if (target.ref && clip.ref) return target.ref === clip.ref;
+    const targetKind = target.kind || (target.track === 'shots' || target.track === 'broll' ? 'shot' : target.track);
+    return targetKind === kind && target.id === clip.id;
 }
 
 export function findClip(timeline: ResolvedTimeline, ref: string): ResolvedClip | undefined {
@@ -135,7 +149,11 @@ function resolveClip(c: Clip, track: ResolvedTrack, ref: string, start: number, 
 }
 
 /** Resolve the legacy page tables without changing the shot sequence used for comparison. */
-export function assembleTimeline(details: ReviewDetails | null | undefined, cuts: readonly number[], timebase: Timebase, audioTracks: readonly Track[] = []): ResolvedTimeline {
+export function assembleTimeline(
+    details: ReviewDetails | null | undefined, cuts: readonly number[], timebase: Timebase, audioTracks: readonly Track[] = [],
+    // Optional side table for the inspector. Keep waveforms and other display data out of the portable timeline.
+    inputs?: Map<string, { track: Track; clip: Clip }>,
+): ResolvedTimeline {
     const duration = timebase.totalFrames / timebase.outputFps;
     const timeline: ResolvedTimeline = {
         schema: 2, clock: 'film', timebase, duration, cuts: cuts.map(t => toFilm(t, 'page', timebase)),
@@ -202,6 +220,7 @@ export function assembleTimeline(details: ReviewDetails | null | undefined, cuts
             }
 
             const ref = reference(track.id, id, tag);
+            inputs?.set(ref, { track: source, clip: c });
             track.clips.push(resolveClip(c, track, ref, start, end, clock, timebase));
             if (video) alignment.push({ id, start, end, clipRef: ref });
         }

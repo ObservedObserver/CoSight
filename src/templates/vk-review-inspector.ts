@@ -1,9 +1,67 @@
 import type { Edit, DraftNote, Wave, Director, Clip, Track, ReviewDetails, ReviewData } from '../types/review.js';
 import type { ProbeResult, InspectorApi } from '../types/player.js';
-import type { Timebase } from '../types/timeline.js';
+import type { ResolvedClip, ResolvedTrack, Timebase } from '../types/timeline.js';
 import { $, node } from './vk-review-dom.js';
 import { msg, htmlText } from './vk-review-i18n.mjs';
-import { frameAt, normalizeClock, toFilm } from './vk-timeline.mjs';
+import { assembleTimeline, classifyLegacyTrack, frameAt, fromFilm, isReviewTrack, legacyKind, toFilm } from './vk-timeline.mjs';
+
+type Layer = Pick<ResolvedTrack, 'medium' | 'role'>;
+type DisplayClip = Clip & ResolvedClip & Layer & { trackId: string; trackLabel: string; kind: string };
+type Lane = Omit<Track, 'clips'> & Layer & { order: number; clips: DisplayClip[] };
+
+const group = (tr: Lane) => tr.kind === 'diff' || tr.kind === 'chapter' ? tr.kind : tr.medium;
+const groupRank = { diff: 0, chapter: 1, video: 2, audio: 3, text: 4, data: 5 };
+const audioRank = (tr: Lane) => tr.kind === 'voice' ? 0 : tr.kind === 'take' ? 1 : 2;
+const implementationLabel = ({ implementation }: ResolvedClip) => implementation && [implementation.file, implementation.symbol].filter(Boolean).join(' · ');
+
+// Review-only lanes already use film seconds and never participate in shot alignment or voice replacement.
+function overlay(tr: Track): Lane {
+    const layer = classifyLegacyTrack(tr) ?? { medium: tr.kind === 'take' ? 'audio' : 'data', role: tr.kind };
+    const clips = tr.clips.filter(c => Number.isFinite(c.start) && Number.isFinite(c.end) && c.start < c.end).map(c => ({
+        ...c, ...layer, kind: c.kind || tr.kind, trackId: tr.id, trackLabel: tr.label,
+        ref: tr.id + '/' + c.id, key: 'review:' + tr.id + '/' + c.id,
+    }));
+    return { ...tr, ...layer, order: 0, clips };
+}
+
+export function reviewLanes(info: ReviewDetails | undefined, cuts: number[], timebase: Timebase, audio: Track[], extra: Track[]) {
+    const inputs = new Map<string, { track: Track; clip: Clip }>();
+    const timeline = assembleTimeline(info, cuts, timebase, audio, inputs);
+    const lanes: Lane[] = timeline.tracks.map(tr => {
+        const { medium, role, order, id } = tr, kind = legacyKind(tr);
+        const inferred = tr.origin === 'inferred';
+        const label = inferred ? msg('timeline.cuts') : medium === 'video' && role === 'broll' ? msg('track.broll') : tr.label;
+        const clips = tr.clips.map((c, i) => {
+            const raw = inputs.get(c.ref)!.clip;
+            const source = raw.source || implementationLabel(c);
+            return { ...raw, ...c, source, label: c.label || c.id, medium, role, kind: medium === 'video' ? kind : raw.kind || kind,
+                trackId: id, trackLabel: label, key: c.ref,
+                ...(tr.origin === 'page' && { sourceStart: raw.start, sourceEnd: raw.end }),
+                ...(inferred && { label: msg('timeline.clip', i + 1), context: msg('timeline.unnamed'),
+                    sourceStart: fromFilm(c.start, 'page', timebase), sourceEnd: fromFilm(c.end, 'page', timebase) }) };
+        });
+        const auto = clips.length > 0 && inputs.get(clips[0].ref)!.track.auto;
+        return { id, label, kind, medium, role, order, auto, clips };
+    });
+    for (const tr of [...(info?.tracks || []), ...audio].filter(isReviewTrack).concat(extra)) lanes.push(overlay(tr));
+    lanes.sort((a, b) => groupRank[group(a)] - groupRank[group(b)]
+        || (a.medium === 'video' ? b.order - a.order : a.medium === 'audio' ? audioRank(a) - audioRank(b) : 0));
+    return { lanes, primaryId: timeline.primaryVideoTrackId };
+}
+
+export function searchClips(clips: DisplayClip[], query: string) {
+    const terms = query.toLocaleLowerCase().trim().split(/\s+/);
+    return clips.filter(c => {
+        const role = c.role.toLocaleLowerCase(), track = c.trackId.toLocaleLowerCase();
+        const fields = [c.label, c.text, c.id, c.take, c.trackLabel, c.ref, role, track].map(v => String(v || '').toLocaleLowerCase());
+        return terms.every(term => {
+            if (term.startsWith('role:')) return role === term.slice(5);
+            if (term.startsWith('track:')) return track === term.slice(6);
+            return fields.some(field => field.includes(term));
+        });
+    });
+}
+
 /** Timeline inspection and optional project-specific audio controls. */
 export function mountInspector(api: InspectorApi) {
     const side = $('side'), notesPane = node('div'); notesPane.id = 'notes-pane';
@@ -48,7 +106,7 @@ export function mountInspector(api: InspectorApi) {
           <button id="timeline-fit" title="${htmlText('timeline.fitHint')}">${htmlText('timeline.fit')}</button>
         </div>
         <span id="timeline-span"></span>
-        <input id="assembly-search" type="search" placeholder="${htmlText('timeline.search')}" aria-label="${htmlText('timeline.search')}">
+        <input id="assembly-search" type="search" title="${htmlText('search.hint')}" placeholder="${htmlText('timeline.search')}" aria-label="${htmlText('timeline.search')}">
         <button id="thumbs-action" class="tbtn" hidden></button>
         <button id="locate-playhead">${htmlText('timeline.locate')}</button>
       </div>
@@ -75,13 +133,16 @@ export function mountInspector(api: InspectorApi) {
     const RULER = 28;
     // Lanes are as tall as what they show: a thin strip for chapters and text layers, room for a waveform or a filmstrip.
     const LANE_H: Record<string, number> = { chapter: 26, shot: 46, voice: 52, take: 52, music: 38, text: 28, marker: 28, diff: 24 };
-    let tracks: Track[] = [], flat: Clip[] = [], selected: Clip | null = null, zoom = 1, width = 1, audioData: ReviewData | null = null, dataWarning = '', seenDirector: Director | null = null, seenDetails: ReviewDetails | undefined | null = null, seenError: string | null | undefined = null;
+    let tracks: Lane[] = [], flat: DisplayClip[] = [], selected: DisplayClip | null = null, zoom = 1, width = 1, audioData: ReviewData | null = null, dataWarning = '', seenDirector: Director | null = null, seenDetails: ReviewDetails | undefined | null = null, seenError: string | null | undefined = null;
     let activeKey = '', dirty = true, lastT = -1, mounted = false, seenExtra: number | undefined, seenAuto: ProbeResult | undefined;
     type Stems = Awaited<ReturnType<typeof import('../scripts/lib/review-stems.mjs').stemsResponse>>;
     type Strip = { cell: number[]; count: number; every: number; cols: number; perSheet: number; generatedAt: string; urls: string[] };
     let stems: Stems | null = null, strip: (Strip & { images: (HTMLImageElement | null)[] }) | null = null;
     let tops: number[] = [], heights: number[] = [], basic = false, soloUrl = '';
-    const laneH = (tr: Track) => tr.kind === 'shot' && strip?.images.some(Boolean) ? 68 : LANE_H[tr.kind] ?? 46;
+    let primaryId: string | undefined, tagged = false;
+    const primary = (tr: Lane) => tr.medium === 'video' && tr.id === primaryId;
+    const laneH = (tr: Lane) => primary(tr) && strip?.images.some(Boolean) ? 68 : LANE_H[tr.kind] ?? 46;
+    const separator = (i: number) => i > 0 && group(tracks[i]) !== group(tracks[i - 1]);
     const lanesBottom = () => tops.length ? tops.at(-1)! + heights.at(-1)! : RULER;
     function layoutLanes() {
         tops = []; heights = [];
@@ -108,25 +169,24 @@ export function mountInspector(api: InspectorApi) {
         timebase = { lead: Number(d.lead || 0), sourceFps: d.fps, outputFps: api.fps(), totalFrames: d.totalFrames };
         const factor = timebase.sourceFps / timebase.outputFps;
         basic = !info?.tracks;
-        const clock = basic ? 'page' : normalizeClock(info?.clock);
-        const sourceTime = (t: number) => toFilm(Number(t), clock, timebase);
-        let sourceTracks: Track[] = info?.tracks || [{ id: 'cuts', label: msg('timeline.cuts'), kind: 'shot', clips: [0, ...(d.cuts || [])].map((start, i, a) => ({ id: `cut-${i}`, label: msg('timeline.clip', i + 1), start, end: a[i + 1] ?? d.totalFrames / d.fps, kind: 'shot', context: msg('timeline.unnamed') })) }];
-        // A project that lists its voice segments in video-kit.json (review.profiles) keeps that lane; the page's own
-        // voice lines are the fallback every film has.
-        if (audioData?.tracks?.some(t => t.kind === 'voice')) sourceTracks = sourceTracks.filter(t => !(t.kind === 'voice' && t.auto));
-        tracks = sourceTracks.map(tr => ({ ...tr, clips: tr.clips.map(c => ({ ...c, sourceStart: c.start, sourceEnd: c.end, start: sourceTime(c.start), end: sourceTime(c.end) })) }));
-        tracks.push(...(audioData?.tracks || []), ...(api.extraTracks?.() || []));
-        attachStems(factor, timebase.lead);
+        const audio = audioData?.tracks || [], overlays = [...(api.extraTracks?.() || [])];
+        const music = stems?.music;
+        if (music && ![...(info?.tracks || []), ...audio, ...overlays].some(t => t.kind === 'music')) {
+            const end = Math.min(limit(), toFilm(music.wave.duration, 'page', timebase));
+            overlays.push({ id: 'music', label: msg('track.music'), kind: 'music', clips: [{ id: 'music-bed', label: music.file.split('/').pop(), kind: 'music', start: 0, end, source: music.file,
+                wave: { duration: end, peaks: music.wave.peaks },
+                context: msg('timeline.musicFile') + (music.choices ? msg('timeline.otherChoices') + music.choices.filter(f => f !== music.file).join('、') : '') }] });
+        }
+        ({ lanes: tracks, primaryId } = reviewLanes(info, d.cuts || [], timebase, audio, overlays));
+        tagged = tracks.some(tr => tr.medium === 'video' && tr.order > 0);
+        attachStems();
         seenExtra = api.extraVersion?.(); seenAuto = api.auto?.();
-        const order: Record<string, number> = { diff: -2, chapter: -1, shot: 0, voice: 1, take: 2, music: 3, text: 4, marker: 5 };   // changes since the last round on top
-        tracks.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
-        tracks = tracks.map(tr => ({ ...tr, clips: tr.clips.filter(c => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start).map(c => ({ ...c, trackId: tr.id, trackLabel: tr.label, key: `${tr.id}:${c.id}` })) }));
         flat = tracks.flatMap(tr => tr.clips);
         selected = selected ? flat.find(c => c.key === selected?.key) || null : null;
         $('project-title').textContent = info?.title || msg('inspect.assembly');
         if (info?.title) document.title = info.title + msg('review.suffix');
         const voiceCount = flat.filter(c => c.kind === 'voice').length;
-        const shotCount = tracks.find(t => t.kind === 'shot')?.clips.length || 0;
+        const shotCount = flat.filter(c => c.medium === 'video').length;
         const mix = audioData?.mix;
         $('mix-summary').textContent = msg('inspect.summary', shotCount, voiceCount, api.tc(api.total()), mix?.lufs != null ? ' · ' + msg('mix.original') + ' ' + mix.lufs + ' LUFS' : '');
         $('assembly-summary').textContent = msg('timeline.summary', shotCount, voiceCount ? msg('timeline.voice', voiceCount) : '', tracks.some(t => t.kind === 'music') ? ' · ' + msg('track.music') : '');
@@ -150,6 +210,8 @@ export function mountInspector(api: InspectorApi) {
         layoutLanes();
         $('lane-labels').replaceChildren(node('div', msg('timeline.clock'), 'lane-ruler'), ...tracks.map((t, i) => {
             const e = node('div', t.label, 'lane-label' + (heights[i] < 40 ? ' slim' : '')); e.dataset.count = String(t.clips.length); e.style.height = heights[i] + 'px';
+            if (separator(i)) e.classList.add('group-start');
+            if (t.medium === 'video' && t.order > 0) e.style.color = kindStyle(t).dot;
             const count = t.kind === 'music' && t.clips.length === 1 ? (t.clips[0].label || '') : msg(
                 t.kind === 'marker' ? 'timeline.arrangements' : t.kind === 'voice' ? 'timeline.lines' : t.kind === 'chapter' ? 'timeline.chapters' : 'timeline.clips', t.clips.length);
             e.append(node('small', count)); e.title = t.label + ' · ' + count;
@@ -169,7 +231,7 @@ export function mountInspector(api: InspectorApi) {
             if (span > 0 && Number.isFinite(span)) setZoom(limit() / span, api.current(), scroll.clientWidth / 2);
             else if (limit() > 90) setZoom(limit() / 60, api.current(), scroll.clientWidth / 2);   // about a minute around the playhead
         }
-        showSelection(); search(); mounted = true;
+        showSelection(); if (!results.hidden) search(); mounted = true;
     }
 
     // Waveforms for the page's voice lines and the music lane, from the stems the server found beside the mix.
@@ -178,21 +240,17 @@ export function mountInspector(api: InspectorApi) {
         const a = Math.max(0, Math.floor(from * rate)), b = Math.min(wave.peaks.length, Math.ceil(to * rate));
         return b > a ? wave.peaks.slice(a, b) : null;
     }
-    function attachStems(factor: number, lead: number) {
+    function attachStems() {
         if (!stems) return;
         const voice = tracks.find(t => t.kind === 'voice' && t.auto);
         if (voice) for (const c of voice.clips) {
             // the voice stem runs on the page clock, the mix on the film clock
-            const peaks = stems.voice ? slicePeaks(stems.voice.wave, c.sourceStart! + lead, c.sourceEnd! + lead) : stems.mix ? slicePeaks(stems.mix.wave, c.start, c.end) : null;
+            const peaks = stems.voice ? slicePeaks(stems.voice.wave, fromFilm(c.start, 'page', timebase), fromFilm(c.end, 'page', timebase)) : stems.mix ? slicePeaks(stems.mix.wave, c.start, c.end) : null;
             if (peaks) c.wave = { duration: c.end - c.start, peaks };
         }
-        if (voice && !stems.voice && stems.mix) voice.label += msg('timeline.mixWave');
-        if (stems.music && !tracks.some(t => t.kind === 'music')) {
-            const end = Math.min(limit(), stems.music.wave.duration * factor);
-            const name = stems.music.file.split('/').pop();
-            tracks.push({ id: 'music', label: msg('track.music'), kind: 'music', clips: [{ id: 'music-bed', label: name, kind: 'music', start: 0, end, source: stems.music.file,
-                wave: { duration: end, peaks: stems.music.wave.peaks },
-                context: msg('timeline.musicFile') + (stems.music.choices ? msg('timeline.otherChoices') + stems.music.choices.filter(f => f !== stems?.music?.file).join('、') : '') }] });
+        if (voice && !stems.voice && stems.mix) {
+            voice.label += msg('timeline.mixWave');
+            for (const c of voice.clips) c.trackLabel = voice.label;
         }
     }
     async function loadStems() {
@@ -241,6 +299,11 @@ export function mountInspector(api: InspectorApi) {
         const n0 = Math.max(0, Math.floor((left - x0) / tw));
         for (let n = n0, x = x0 + n0 * tw; x < right; n++, x += tw) {
             const k = Math.max(0, Math.min(strip.count - 1, Math.floor(fromX(Math.min(x + tw / 2, xAt(c.end) - 1)) / strip.every)));
+            // Thumbs are captured at cell midpoints. A coarse cell can show the neighbouring B-roll.
+            if (tagged) {
+                const sample = frameAt((k + .5) * strip.every, timebase) / timebase.outputFps;
+                if (sample < c.start || sample >= c.end) continue;
+            }
             const img = strip.images[Math.floor(k / perSheet)]; if (!img) continue;
             const i = k % perSheet;
             g.drawImage(img, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch, x, top, tw, th);
@@ -263,9 +326,13 @@ export function mountInspector(api: InspectorApi) {
         refreshZoomControls(); dirty = true; api.fit();
     }
 
-    function selectClip(c: Clip, seek = true) {
+    function selectClip(c: DisplayClip, seek = true) {
         selected = c; showSelection(); tab('inspect'); dirty = true;
         if (seek) { api.seek(Math.max(0, c.start)); locate(c.start); }
+    }
+    function noteTarget(c: DisplayClip) {
+        return { track: c.trackId, kind: c.kind, kindLabel: c.trackLabel, id: c.id, ref: c.ref, role: c.role,
+            label: clean(c.text || c.label).slice(0, 60), source: c.source || '', start: c.start, end: c.end };
     }
     function showSelection() {
         const panel = $('clip-detail'); panel.replaceChildren(); $('selection-hint').hidden = !!selected;
@@ -273,14 +340,38 @@ export function mountInspector(api: InspectorApi) {
         const c = selected;
         panel.append(node('h3', `${c.trackLabel} · ${c.id}`));
         panel.append(node('div', c.text || c.label, 'clip-copy'));
-        const pair = (label: string, value: unknown) => { if (value == null || value === '') return; const row = node('div', null, 'detail-pair'); row.append(node('span', label), node('span', String(value))); panel.append(row); };
+        const pair = (label: string, value: unknown, hidden = false) => {
+            if (value == null || value === '') return;
+            const row = node('div', null, 'detail-pair');
+            row.hidden = hidden;
+            row.append(node('span', label), node('span', String(value)));
+            panel.append(row);
+        };
+        pair(msg('clip.ref'), c.ref);
+        const implementation = implementationLabel(c);
+        pair(msg('clip.implementation'), implementation);
+        pair(msg('clip.decl'), c.decl?.file);
         pair(msg('clip.position'), `${api.tc(c.start)} – ${api.tc(c.end)}`);
         pair(msg('clip.length'), msg('seconds', (c.end - c.start).toFixed(3)));
         if (c.speechStart != null && c.speechEnd != null) pair(msg('clip.speech'), `${api.tc(c.speechStart)} – ${api.tc(c.speechEnd)}`);
         if (c.sourceStart != null && c.sourceEnd != null) pair(msg('clip.sourceTime'), `${api.tc(c.sourceStart)} – ${api.tc(c.sourceEnd)}`);
         pair(msg('clip.take'), c.take); pair(msg('clip.seam'), c.seam ? msg('clip.changed') : null);
         pair(msg('clip.chapter'), c.chapter); pair(msg('clip.say'), c.say);
-        pair(msg('clip.source'), c.source); pair(msg('clip.info'), c.context);
+        // Keep the legacy source field available to readers of the panel without showing it twice.
+        pair(msg('clip.source'), c.source, c.source === implementation);
+        pair(msg('clip.info'), c.context);
+        if (c.kind !== 'voice') {
+            const lines = flat.filter(line => line.kind === 'voice' && line.start < c.end && c.start < line.end);
+            if (lines.length) {
+                const related = node('div', null, 'detail-pair'), links = node('div', null, 'related-voice');
+                for (const line of lines) {
+                    const b = node('button', [line.id, line.text].filter(Boolean).join(' · '));
+                    b.onclick = () => selectClip(line);
+                    links.append(b);
+                }
+                related.append(node('span', msg('clip.relatedVoice')), links); panel.append(related);
+            }
+        }
         if (c.missingWave) pair(msg('clip.wave'), msg('clip.noWave'));
         const jump = node('button', msg('clip.jump')); jump.onclick = () => { api.seek(c.start); locate(c.start); }; panel.append(jump);
         const fitClip = node('button', msg('clip.zoom'));
@@ -289,7 +380,7 @@ export function mountInspector(api: InspectorApi) {
         if (!['take', 'music'].includes(c.kind || '')) {
             const noteIt = node('button', msg('clip.note')); noteIt.id = 'note-on-clip';
             noteIt.title = msg('clip.noteHint');
-            noteIt.onclick = () => dispatchEvent(new CustomEvent('vk-note-target', { detail: { track: c.trackId!, kind: c.kind, kindLabel: c.trackLabel, id: c.id, label: clean(c.text || c.label).slice(0, 60), source: c.source || '', start: c.start, end: c.end } }));
+            noteIt.onclick = () => dispatchEvent(new CustomEvent('vk-note-target', { detail: noteTarget(c) }));
             panel.append(noteIt);
         }
         if (api.canNote?.() && !basic) editControls(panel, c);
@@ -298,11 +389,11 @@ export function mountInspector(api: InspectorApi) {
 
     // Proposing a concrete change to the selected clip. Nothing here changes the film: each control hands the page a note
     // that carries the proposal (review-notes.mjs, cleanEdit); the agent applies it in the source and answers the note.
-    function propose(c: Clip, edit: Edit, text: string, span?: number[]) {
+    function propose(c: DisplayClip, edit: Edit, text: string, span?: number[]) {
         dispatchEvent(new CustomEvent('vk-note-edit', { detail: { edit, text, span,
-            target: { track: c.trackId!, kind: c.kind, kindLabel: c.trackLabel, id: c.id, label: clean(c.text || c.label).slice(0, 60), source: c.source || '', start: c.start, end: c.end } } }));
+            target: noteTarget(c) } }));
     }
-    function editControls(panel: HTMLElement, c: Clip) {
+    function editControls(panel: HTMLElement, c: DisplayClip) {
         const box = node('div', null, 'edit-box'); box.append(node('div', msg('edit.title'), 'edit-title'));
         const row = (...children: HTMLElement[]) => { const r = node('div', null, 'edit-row'); r.append(...children); box.append(r); return r; };
         const sec = (v: number) => (v > 0 ? '+' : '−') + Math.abs(v).toFixed(2) + msg('time.unit');
@@ -314,16 +405,16 @@ export function mountInspector(api: InspectorApi) {
             area.addEventListener('keydown', e => e.stopPropagation());
             send.onclick = () => { const to = area.value.trim(); if (!to || to === words) { area.focus(); return; }
                 area.hidden = send.hidden = true; open.hidden = false;
-                propose(c, { type: 'text', track: c.trackId!, id: c.id, from: words, to, ...(c.source && { source: c.source }) }, msg('edit.replace', c.trackLabel, to)); };
+                propose(c, { type: 'text', track: c.trackId, id: c.id, from: words, to, ...(c.source && { source: c.source }) }, msg('edit.replace', c.trackLabel, to)); };
             row(open); box.append(area); row(send);
         }
-        if (['shot', 'chapter', 'text'].includes(c.kind || '')) {
+        if (c.medium === 'video' || c.kind === 'chapter' || c.kind === 'text') {
             const edge = (name: string, key: string, from: number) => {
                 const b = node('button', name + msg('edit.toPlayhead'));
                 b.title = msg('edit.seek');
                 b.onclick = () => { const to = +api.current().toFixed(3);
                     if (Math.abs(to - from) < .02 || (key === 'start' ? to >= c.end : to <= c.start)) { b.textContent = msg('edit.moveFirst', name); window.setTimeout(() => { b.textContent = name + msg('edit.toPlayhead'); }, 1800); return; }
-                    propose(c, { type: 'timing', track: c.trackId!, id: c.id, [key]: { from, to }, ...(c.source && { source: c.source }) }, msg('edit.moveTo', c.trackLabel, c.id, name, api.tc(to), sec(to - from)),
+                    propose(c, { type: 'timing', track: c.trackId, id: c.id, [key]: { from, to }, ...(c.source && { source: c.source }) }, msg('edit.moveTo', c.trackLabel, c.id, name, api.tc(to), sec(to - from)),
                         key === 'start' ? [to, c.end] : [c.start, to]); };
                 return b;
             };
@@ -351,26 +442,46 @@ export function mountInspector(api: InspectorApi) {
         if (box.children.length > 1) panel.append(box);
     }
 
+    const input = $('assembly-search'), results = $('search-results');
+    const closeSearch = () => { results.hidden = true; };
     function search() {
-        const q = $('assembly-search').value.trim().toLocaleLowerCase();
-        const results = $('search-results'), input = $('assembly-search'); results.replaceChildren();
+        const q = input.value.trim();
+        results.replaceChildren();
         results.hidden = !q;
         if (!q) return;
-        results.style.left = input.offsetLeft + 'px';
-        results.style.top = (input.offsetTop + input.offsetHeight + 6) + 'px';
-        results.style.width = Math.max(input.offsetWidth, 320) + 'px';
-        const hits = flat.filter(c => [c.label, c.text, c.id, c.take].some(v => String(v || '').toLocaleLowerCase().includes(q)));
-        for (const c of hits.slice(0, 25)) {
-            const b = node('button', clean(c.text || c.label).slice(0, 66)); b.append(node('small', `${api.tc(c.start)} · ${c.trackLabel} · ${c.id}`));
-            b.onclick = () => { selectClip(c); closeSearch(); }; results.append(b);
+        const w = Math.min(assembly.clientWidth - 16, Math.max(input.offsetWidth, 320));
+        results.style.width = w + 'px';
+        results.style.left = Math.min(input.offsetLeft, assembly.clientWidth - w - 8) + 'px';
+        const below = innerHeight - input.getBoundingClientRect().bottom;
+        const above = below < Math.min(340, innerHeight / 2);
+        results.style.top = above ? 'auto' : (input.offsetTop + input.offsetHeight + 6) + 'px';
+        results.style.bottom = above ? (assembly.clientHeight - input.offsetTop + 6) + 'px' : 'auto';
+        const hits = searchClips(flat, q);
+        for (const c of hits) {
+            const b = node('button', clean(c.text || c.label || c.id).slice(0, 66)); b.append(node('small', `${api.tc(c.start)} · ${c.trackLabel} · ${c.id}`));
+            b.onclick = () => { selectClip(c); closeSearch(); canvas.focus({ preventScroll: true }); };
+            results.append(b);
         }
+        results.scrollTop = 0;
         if (!hits.length) results.append(node('div', msg('search.empty'), 'inspect-caption'));
-        if (hits.length > 25) results.append(node('div', msg('search.first', hits.length), 'inspect-caption'));
     }
-    const closeSearch = () => { $('search-results').hidden = true; };
-    $('assembly-search').oninput = search;
-    $('assembly-search').addEventListener('focus', search);
-    $('assembly-search').addEventListener('keydown', e => { if (e.key === 'Escape') { closeSearch(); (e.target as HTMLInputElement).blur(); } });
+    input.oninput = search;
+    input.addEventListener('focus', search);
+    function searchKey(e: KeyboardEvent) {
+        if (e.isComposing || results.hidden) return;
+        if (e.key === 'Escape') { e.preventDefault(); closeSearch(); canvas.focus({ preventScroll: true }); return; }
+        const first = results.querySelector('button');
+        if (!first) return;
+        if (e.key === 'Enter' && e.target === input) { e.preventDefault(); first.click(); return; }
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        const down = e.key === 'ArrowDown', current = e.target;
+        const next = current instanceof HTMLButtonElement && (down ? current.nextElementSibling : current.previousElementSibling);
+        const button = next || (down ? first : results.lastElementChild);
+        if (button instanceof HTMLButtonElement) button.focus();
+    }
+    input.addEventListener('keydown', searchKey);
+    results.addEventListener('keydown', searchKey);
     addEventListener('pointerdown', e => { if (!(e.target as Element).closest?.('#search-results, #assembly-search')) closeSearch(); }, true);
     function locate(t = api.current()) { scroll.scrollLeft = Math.max(0, t / limit() * width - scroll.clientWidth / 2); dirty = true; }
     $('locate-playhead').onclick = () => locate();
@@ -443,12 +554,13 @@ export function mountInspector(api: InspectorApi) {
         setZoom(zoom * Math.exp(-delta * .009), fromX(x), x);
     }, { passive: false });
     scroll.addEventListener('scroll', repaint);
+    const clipAt = (row: number, t: number) => tracks[row]?.clips.find(c => c.start <= t && t < c.end);
     canvas.addEventListener('dblclick', e => {
         const r = canvas.getBoundingClientRect();
         const t = fromX(e.clientX - r.left);
         const row = rowAt(e.clientY - r.top);
-        const clip = tracks[row]?.clips.find(c => c.start <= t && c.end >= t);
-        if (clip) zoomToClip(clip);
+        const clip = clipAt(row, t);
+        if (clip) { selectClip(clip); zoomToClip(clip); }
     });
     new ResizeObserver(resize).observe(scroll);
 
@@ -464,7 +576,7 @@ export function mountInspector(api: InspectorApi) {
         const key = active.map(c => c.key).join('|') + '#' + (selected?.key || ''); if (key === activeKey) return; activeKey = key;
         $('active-clips').replaceChildren(...active.map(c => {
             const b = node('button', null, 'active-clip' + (selected?.key === c.key ? ' sel' : ''));
-            b.style.setProperty('--kind', kindStyle(c.kind).dot);
+            b.style.setProperty('--kind', kindStyle(c).dot);
             b.append(node('i'), node('em', c.trackLabel), node('span', clean(c.text || c.label)));
             b.title = c.text || c.label || ''; b.onclick = () => selectClip(c, false); return b;
         }));
@@ -474,6 +586,8 @@ export function mountInspector(api: InspectorApi) {
     const waveScales = new WeakMap<object, number>();
     // Lane colours carry meaning: shots neutral, voice teal, music warm orange, text layers violet.
     const KIND: Record<string, { fill: string; line: string; dot: string; wave?: string }> = {
+        broll: { fill: 'rgba(93,181,255,.16)', line: 'rgba(93,181,255,.52)', dot: '#5db5ff' },
+        secondary: { fill: 'rgba(240,146,185,.12)', line: 'rgba(240,146,185,.4)', dot: '#f092b9' },
         shot: { fill: '#18191c', line: '#2c2e33', dot: '#5c6068' },
         voice: { fill: 'rgba(78,216,180,.11)', line: 'rgba(78,216,180,.34)', wave: 'rgba(78,216,180,.72)', dot: '#4ed8b4' },
         music: { fill: 'rgba(255,159,90,.07)', line: 'rgba(255,159,90,.26)', wave: 'rgba(255,159,90,.55)', dot: '#ff9f5a' },
@@ -482,7 +596,10 @@ export function mountInspector(api: InspectorApi) {
         diff: { fill: 'rgba(255,159,90,.22)', line: 'rgba(255,159,90,.6)', dot: '#ff9f5a' },   // change points of the compare view
         take: { fill: 'rgba(247,248,248,.06)', line: 'rgba(247,248,248,.32)', wave: 'rgba(247,248,248,.7)', dot: '#f7f8f8' },   // the user's own recordings
     };
-    function kindStyle(kind = "shot") { return KIND[kind] || (kind === 'marker' ? KIND.text : KIND.shot); }
+    function kindStyle({ kind, medium, role }: Layer & { kind: string }) {
+        if (medium === 'video' && role !== 'main') return role === 'broll' ? KIND.broll : KIND.secondary;
+        return KIND[kind] || (kind === 'marker' ? KIND.text : KIND.shot);
+    }
     const LABEL_FONT = "11px 'Inter Tight', 'PingFang SC', system-ui, sans-serif", RULER_FONT = "11px 'JetBrains Mono', ui-monospace, Menlo, monospace";
     function draw() {
         const dpr = Math.min(devicePixelRatio || 1, 2), g = canvas.getContext('2d')!, w = scroll.clientWidth, h = lanesBottom();
@@ -499,8 +616,9 @@ export function mountInspector(api: InspectorApi) {
         }
         g.strokeStyle = 'rgba(255,255,255,.08)'; g.beginPath(); g.moveTo(0, RULER - .5); g.lineTo(w, RULER - .5); g.stroke();
         tracks.forEach((tr, row) => {
-            const top = tops[row], hgt = heights[row], ks = kindStyle(tr.kind);
-            const slim = hgt < 40, pad = slim ? 3 : 6, film = tr.kind === 'shot' && hgt > 60 && strip;
+            const top = tops[row], hgt = heights[row], ks = kindStyle(tr);
+            const slim = hgt < 40, pad = slim ? 3 : 6, film = primary(tr) && hgt > 60 && strip;
+            if (separator(row)) { g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(0, top, w, 1); }
             g.strokeStyle = 'rgba(255,255,255,.05)'; g.beginPath(); g.moveTo(0, top + hgt - .5); g.lineTo(w, top + hgt - .5); g.stroke();
             for (const c of tr.clips) {
                 const x0 = xAt(c.start), x1 = xAt(c.end), left = Math.max(0, x0), right = Math.min(w, x1);
@@ -524,9 +642,15 @@ export function mountInspector(api: InspectorApi) {
                     }
                     g.stroke();
                 }
+                let labelX = Math.max(left + 5, x0 + 6);
+                if (ks === KIND.broll && cw >= 18) {
+                    g.fillStyle = ks.dot; g.fillRect(left + 3, top + pad + 3, 12, 13);
+                    g.font = LABEL_FONT; g.fillStyle = '#0a0b0c'; g.fillText(msg('track.brollBadge'), left + 5, top + pad + 14);
+                    labelX = left + 19;
+                }
                 g.fillStyle = sel ? '#f7f8f8' : tr.kind === 'chapter' ? '#f7f8f8' : '#d0d3d8'; g.font = LABEL_FONT;
                 const wavy = !!c.wave?.peaks?.length;
-                if (x1 - x0 > 30 && !(slim && wavy)) g.fillText(clean(c.kind === 'voice' || c.kind === 'take' ? c.label + ' ' + (c.text || '') : c.label), Math.max(left + 5, x0 + 6), slim ? top + hgt / 2 + 4 : top + pad + 14);
+                if (x1 - x0 > 30 && !(slim && wavy)) g.fillText(clean(c.kind === 'voice' || c.kind === 'take' ? c.label + ' ' + (c.text || '') : c.label), labelX, slim ? top + hgt / 2 + 4 : top + pad + 14);
                 if (c.speechStart != null && c.speechEnd != null) {
                     g.fillStyle = 'rgba(166,240,220,.85)';
                     for (const t of [c.speechStart, c.speechEnd]) g.fillRect(xAt(t), top + hgt - 10, 1, 4);
@@ -601,14 +725,14 @@ export function mountInspector(api: InspectorApi) {
         if (suppressSeek) return;
         const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
         const t = fromX(x), row = rowAt(y);
-        const c = tracks[row]?.clips.find(c => c.start <= t && c.end >= t);
+        const c = clipAt(row, t);
         if (c) selectClip(c, false);
         api.seek(t); dirty = true;
     });
     canvas.addEventListener('mousemove', e => {
         const r = canvas.getBoundingClientRect(), t = fromX(e.clientX - r.left), row = rowAt(e.clientY - r.top);
-        const c = tracks[row]?.clips.find(c => c.start <= t && c.end >= t);
-        canvas.title = c ? `${c.id} · ${api.tc(c.start)}–${api.tc(c.end)}\n${c.text || c.label}${c.take ? msg('clip.takeTip') + c.take : ''}` : api.tc(t);
+        const c = clipAt(row, t);
+        canvas.title = c ? `${c.ref} · ${api.tc(c.start)}–${api.tc(c.end)}\n${c.text || c.label}${c.take ? msg('clip.takeTip') + c.take : ''}` : api.tc(t);
     });
     function editorMatchesCut(editor: NonNullable<ReviewData['mixEditor']>) {
         if (!api.audioSrc || new URL(editor.originalUrl, location.href).href !== new URL(api.audioSrc, location.href).href) return false;
@@ -680,11 +804,11 @@ export function mountInspector(api: InspectorApi) {
         contextAt(t: number) {
             if (basic || !mounted) return {};
             const inside = atFrame(t);
-            const of = (pick: (track: Track) => boolean) => tracks.filter(pick).flatMap(tr => tr.clips).find(inside);
+            const of = (pick: (track: Lane) => boolean) => tracks.filter(pick).flatMap(tr => tr.clips).find(inside);
             const shot = of(tr => tr.kind === 'shot'), voice = of(tr => tr.kind === 'voice'), chapter = of(tr => tr.kind === 'chapter'), sub = of(tr => tr.id === 'subs');
             return {
                 ...(chapter && { chapter: chapter.label }),
-                ...(shot && { shot: { id: shot.id, ...(shot.source && { source: shot.source }) } }),
+                ...(shot && { shot: { id: shot.id, ref: shot.ref, role: shot.role, ...(shot.source && { source: shot.source }) } }),
                 ...(voice && { voice: { id: voice.id, text: clean(voice.text || ''), ...(voice.source && { source: voice.source }) } }),
                 ...(sub && { sub: sub.label }),
             };

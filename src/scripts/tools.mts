@@ -1,6 +1,7 @@
 import { errorMessage } from './lib/errors.mjs';
 import type { TimeChange, ReviewNote, Take } from '../types/review.js';
 import type { CliArgs, ProjectConfig } from '../types/project.js';
+import { sameAnchor } from '../templates/vk-timeline.mjs';
 import { UI_FILES } from './lib/i18n.mjs';
 /**
  * vk review [--audio out/mix.wav] [--t 12]   write vk-review.html into the project and print its URL
@@ -152,10 +153,19 @@ export async function notes(args: CliArgs) {
 export function anchorLine(n: ReviewNote) {
     const parts = [], c = n.ctx || {}, quote = (s: string, max = 40) => `“${s.length > max ? s.slice(0, max) + '…' : s}”`;
     const kinds: Record<string, string> = { shot: 'Shot', voice: 'Voice', chapter: 'Chapter', text: 'Text layer', marker: 'Music cues' };
-    const same = (x: Record<string, string>) => c.target && x && c.target.id === x.id;
-    if (c.target) parts.push(`Target: ${kinds[c.target.kind || c.target.track || ''] || 'Clip'} ${c.target.id || ''}${c.target.label && c.target.label !== c.target.id ? ' ' + quote(c.target.label) : ''}${c.target.source ? ' (' + c.target.source + ')' : ''}`.trim());
-    if (c.shot && !same(c.shot)) parts.push(`Shot ${c.shot.id}${c.shot.source ? ' (' + c.shot.source + ')' : ''}`);
-    if (c.voice && !same(c.voice)) parts.push(`Voice ${c.voice.id}${c.voice.text ? ' ' + quote(c.voice.text) : ''}`);
+    const shotName = ({ id, ref, role }: Record<string, string | undefined>) => {
+        if (!ref || !role || role === 'main') return 'Shot ' + (id || '');
+        return role === 'broll' ? 'B-roll ' + ref : ref;
+    };
+    if (c.target) {
+        const { kind, track, id, label, source } = c.target;
+        const name = kind === 'shot' ? shotName(c.target) : `${kinds[kind || track || ''] || 'Clip'} ${id || ''}`;
+        parts.push(`Target: ${name}${label && label !== id ? ' ' + quote(label) : ''}${source ? ' (' + source + ')' : ''}`.trim());
+    }
+    if (c.shot && !sameAnchor(c.target, 'shot', c.shot)) {
+        parts.push(shotName(c.shot) + (c.shot.source ? ' (' + c.shot.source + ')' : ''));
+    }
+    if (c.voice && !sameAnchor(c.target, 'voice', c.voice)) parts.push(`Voice ${c.voice.id}${c.voice.text ? ' ' + quote(c.voice.text) : ''}`);
     if (c.chapter) parts.push('Chapter ' + quote(c.chapter));
     if (n.region) {
         const r = n.region, pct = (v: number) => Math.round(v * 100);
@@ -168,7 +178,14 @@ export function anchorLine(n: ReviewNote) {
 export function editLine(n: ReviewNote) {
     const e = n.edit; if (!e) return '';
     const kinds: Record<string, string> = { shots: 'Shots', voice: 'Voice', chapters: 'Chapters', subs: 'Subtitles', headlines: 'Titles', annotations: 'Annotations', music: 'Music' };
-    const what = e.type === 'gap' || e.type === 'gain' ? '' : `${kinds[e.track] || e.track || ''} ${e.id || ''}`.trim();
+    let what = '';
+    if (e.type === 'timing' || e.type === 'text') {
+        const target = n.ctx?.target;
+        const ref = target?.track === e.track && target.id === e.id ? target.ref : undefined;
+        if (e.track === 'broll') what = 'B-roll ' + (ref || `broll/${e.id}`);
+        else if (ref && target?.kind === 'shot' && target.role !== 'main') what = ref;
+        else what = `${Object.hasOwn(kinds, e.track) ? kinds[e.track] : e.track} ${e.id}`.trim();
+    }
     const signed = (v: number, unit: string) => (v > 0 ? '+' : '−') + Math.abs(v) + ' ' + unit;
     const file = e.source ? ` (${e.source})` : '';
     if (e.type === 'text') return `Proposed edit · Text · ${what}${file}: “${e.from}” → “${e.to}”`;

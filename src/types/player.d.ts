@@ -15,7 +15,7 @@ export interface ExtraTimeline {
     version: number;
     actions?: (clip: Clip) => HTMLElement[];
 }
-export interface Target extends Clip { track: string; kindLabel?: string }
+export interface Target extends Clip { track: string; ref: string; role: string; kindLabel?: string }
 export interface PastTree { id: string; url: string; audioUrl: string | null }
 export type ProbeMessage = string | { key: string; args: unknown[] };
 export interface ProbeResult { ok: boolean; reason?: ProbeMessage; problems?: ProbeMessage[]; timelineProblems?: import('./timeline.js').TimelineProblem[] }

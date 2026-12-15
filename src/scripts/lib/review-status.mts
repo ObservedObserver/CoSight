@@ -33,14 +33,18 @@ export function notesWithStatus(root: string, page: string, round: number) {
 }
 
 /** `ref` is a note id or the start of one (at least 4 characters), looked up in this cut's notes of every round. */
-export function resolveNote(root: string, page: string, ref: string, { status, reply = '', by = 'agent' }: { status: string; reply?: string; by?: string }) {
-    if (!Object.hasOwn(STATUSES, status)) throw new Error('--as must be one of ' + Object.keys(STATUSES).join(' | '));
-    if (status !== 'done' && status !== 'open' && !String(reply).trim()) throw new Error('Use --reply to explain a decline or ask a question');
+export function findNote(root: string, page: string, ref: string) {
     const all = readNotes(root).filter(n => n.page === page);
     const hits = all.filter(n => n.id === ref || (ref.length >= 4 && n.id.startsWith(ref)));
     if (!hits.length) throw new Error('Note not found: ' + ref);
     if (hits.length > 1) throw new Error(`“${ref}” matches ${hits.length} notes. Add more characters to the ID.`);
-    const note = hits[0], target = file(root, page), notes = readStatus(root, page);
+    return hits[0];
+}
+
+export function resolveNote(root: string, page: string, ref: string, { status, reply = '', by = 'agent' }: { status: string; reply?: string; by?: string }) {
+    if (!Object.hasOwn(STATUSES, status)) throw new Error('--as must be one of ' + Object.keys(STATUSES).join(' | '));
+    if (status !== 'done' && status !== 'open' && !String(reply).trim()) throw new Error('Use --reply to explain a decline or ask a question');
+    const note = findNote(root, page, ref), target = file(root, page), notes = readStatus(root, page);
     if (status === 'open') delete notes[note.id];
     else notes[note.id] = { status, ...(String(reply).trim() && { reply: String(reply).trim().slice(0, 2000) }), by: String(by), at: new Date().toISOString() };
     fs.mkdirSync(path.dirname(target), { recursive: true });

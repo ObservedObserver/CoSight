@@ -1,3 +1,4 @@
+import { noteClipTarget } from '../../templates/vk-timeline.mjs';
 import type { Box, ReviewNote, Clip } from '../../types/review.js';
 import type { Structure, Fingerprint, Segment, Change, PictureRun, Picture, AudioChange, Hunk } from '../../types/comparison.js';
 /**
@@ -420,8 +421,13 @@ export function checkNotes(hunks: Hunk[], notes: ReviewNote[], segs: Segment[], 
         let a0 = n0, a1 = n1;
         // the short shots the note itself lies in (not their neighbours: widening must not walk from shot to shot)
         const own = shotsA.filter(s => s.end - s.start <= shortShot && s.start <= n1 && n0 < s.end);
-        const target = n.ctx?.target;
-        const named = target?.track && sA?.tracks?.[target.track]?.find(c => c.id === target.id);
+        const target = noteClipTarget(n);
+        // Labelled shots still live in the unsplit shots table of a checkpoint.
+        const track = target?.track;
+        const rows = track && Object.hasOwn(sA?.tracks || {}, track) ? sA.tracks[track] : undefined;
+        const shot = target?.kind === 'shot' || track === 'broll' || (!rows && !target?.kind && n.edit?.type === 'timing');
+        const named = rows?.find(c => c.id === target?.id)
+            ?? (shot ? shotsA.find(c => c.id === target?.id) : undefined);
         if (named) { a0 = Math.min(a0, named.start); a1 = Math.max(a1, named.end); }
         else if (!Number.isFinite(n.to)) {
             const line = voiceA.find((l) => n.t >= l.start - 0.3 && n.t < l.end + 0.3);
