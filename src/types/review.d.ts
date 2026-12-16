@@ -81,6 +81,8 @@ export interface Clip {
     key?: string; trackId?: string; trackLabel?: string; say?: string; sourceStart?: number; sourceEnd?: number; context?: string; hunk?: string;
     id: string; start: number; end: number; label?: string; text?: string;
     source?: string; kind?: string; file?: string; chapter?: string;
+    track?: string; component?: string;
+    media?: import('./timeline.js').ResolvedClip['media'];
     take?: string | null; speaker?: string; seam?: boolean; speechStart?: number; speechEnd?: number;
     wave?: Wave; missingWave?: boolean; bars?: number[];
 }
@@ -89,6 +91,7 @@ export interface Track {
     kind: string;
     label: string;
     clips: Clip[];
+    declFile?: string;
     speakerName?: string | null;
     auto?: boolean;
 }

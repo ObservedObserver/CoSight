@@ -170,7 +170,7 @@ async function pageChecks(page, dir, base) {
     await keys('m');
     const plain = await save('这里读数变了');
     assert.equal(plain.t, 6); assert.equal(plain.to, undefined); assert.equal(plain.region, undefined);
-    assert.deepEqual(plain.ctx, { chapter: '仪表', shot: { id: 'dial', source: 'src/scenes/c2_dial.tsx · Dial' },
+    assert.deepEqual(plain.ctx, { chapter: '仪表', shot: { id: 'dial', ref: 'shots/dial', role: 'main', source: 'src/scenes/c2_dial.tsx · Dial' },
         voice: { id: 'v2', text: '观察读数', source: 'vo/v2.wav' }, sub: '温度上升' });
     console.log('ok  M saves the playhead context from the conventional timeline modules');
 
@@ -198,7 +198,7 @@ async function pageChecks(page, dir, base) {
     await selectVoice(); await page.click('#note-on-clip');
     const target = await save('这句配音');
     assert.deepEqual([target.t, target.to], [5, 8]);
-    assert.deepEqual(target.ctx.target, { track: 'voice', kind: 'voice', id: 'v2', label: '观察读数', source: 'vo/v2.wav' });
+    assert.deepEqual(target.ctx.target, { track: 'voice', kind: 'voice', id: 'v2', ref: 'voice/v2', role: 'voice', label: '观察读数', source: 'vo/v2.wav' });
     await selectVoice(); await page.click('#note-on-clip');
     await page.locator('#note-at').getByRole('button', { name: /去掉.*观察读数/ }).click();
     const unpinned = await save('只记起点');

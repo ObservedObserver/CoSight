@@ -22,10 +22,13 @@ npx cosight setup
 npx cosight doctor
 npx cosight dev --detach
 npx cosight check
+npx cosight timeline
 npx cosight review
 ```
 
 最後のコマンドが出力した URL を開き、12 秒のサンプル動画を再生して、タイムライン上のナレーションのタイミングを確認します。
+
+`SHOTS` のショットに `track: 'broll'` を追加すると、編集内容を変えずに B-roll トラックにまとめられます。
 
 [cosight パッケージ](https://www.npmjs.com/package/cosight) には `cosight` コマンドとその短縮形 `vk` が含まれています。プロジェクトの依存関係をインストールすると、プロジェクトのディレクトリで `npx vk` を使えます。
 
@@ -64,6 +67,8 @@ claude plugin install cosight@cosight-local
 動画プロジェクトのディレクトリで Claude Code の新しいセッションを開始し、`/cosight:film` を呼び出します。1 回のセッションだけで使う場合は、パスを実際の場所に置き換えて、動画プロジェクトのディレクトリで `claude --plugin-dir "/absolute/path/to/CoSight/adapters/claude-code"` を実行します。
 
 ## 既存のプロジェクトに導入する
+
+すでに CoSight をお使いの場合は、[アップグレードガイド](docs/upgrading.md)をご覧ください。
 
 `npm install -D cosight` を実行します。Vite の設定で `cosight/vite` から `videoKit` をインポートし、プラグインの一覧に `videoKit()` を追加すると、レビューのコメントがプロジェクトに保存されます。React ランタイムは `cosight/runtime` からインポートできます。詳しくは[ページの実装仕様](docs/page-contract.md)、[プロジェクト構成](docs/project-layout.md)、[設計ノート](docs/design-notes.md)をご覧ください。
 

@@ -22,10 +22,13 @@ npx cosight setup
 npx cosight doctor
 npx cosight dev --detach
 npx cosight check
+npx cosight timeline
 npx cosight review
 ```
 
 打开最后一条命令输出的链接，播放 12 秒的示例视频，在时间线上查看配音标记。
+
+在 `SHOTS` 中给镜头加上 `track: 'broll'`，就能将它归到 B-roll 轨，剪辑保持不变。
 
 [cosight 安装包](https://www.npmjs.com/package/cosight) 提供 `cosight` 命令和简写 `vk`。安装工程依赖后，就可以在工程目录里使用 `npx vk`。
 
@@ -72,6 +75,8 @@ claude plugin install cosight@cosight-local
 在视频工程目录打开新的 Claude Code 会话，调用 `/cosight:film`。如果只想在当前会话使用插件，也可以直接在视频工程目录运行 `claude --plugin-dir "/absolute/path/to/CoSight/adapters/claude-code"`，把示例路径换成本机实际路径。
 
 ## 接入已有工程
+
+已在使用 CoSight 的工程请参阅[升级指引](docs/upgrading.md)。
 
 运行 `npm install -D cosight`。在 Vite 配置中从 `cosight/vite` 导入 `videoKit`，将 `videoKit()` 加入插件列表，审片意见就能保存到工程中。React 运行时从 `cosight/runtime` 导入。详见[页面协议](docs/page-contract.md)、[工程布局](docs/project-layout.md)和[设计说明](docs/design-notes.md)。
 

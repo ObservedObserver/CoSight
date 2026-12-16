@@ -23,11 +23,32 @@ CoSight waits for `ready` before requesting frames. It captures each frame after
 | `fps` | Yes | Frame rate of the page clock. |
 | `totalFrames` | Yes | Number of frames in this composition. |
 | `setFrame(f)` | Yes | Draw frame `f`. Resolve the promise only after asynchronous content has loaded and the DOM has settled. |
-| `cuts` | No | Shot boundaries in seconds. CoSight splits work here for parallel rendering and segment caching. |
+| `cuts` | No | Shot boundaries in page seconds. CoSight splits work here for parallel rendering and segment caching. |
 | `width`, `height` | No | Dimensions in pixels when the project omits `size`. |
-| `duration`, `lead` | No | Total duration and the delay before the story clock starts, both in seconds. The review timeline uses these values. |
+| `duration`, `lead` | No | Total duration and the delay before the story starts, both in page seconds. Story time is page time minus `lead` (default 0). |
 | `cues` | No | Audio cues registered during rendering and written alongside the film. |
 | `pure` | No | Set to `true` if every frame depends only on time and can be drawn without stepping through earlier frames. |
+
+## Clocks and cuts
+
+| Clock | Used for | Seconds |
+| --- | --- | --- |
+| `story` | Scene timing, `SHOTS.from` and `SHOTS.to` | `page - lead` |
+| `page` | Drawing frames and publishing cuts | `story + lead` or `film × speed` |
+| `film` | Finished video, review notes and CLI times | `page / speed` |
+
+With `mountFilm`, set `Composition.cuts` to the story starts after the first shot, as in `SHOTS.slice(1).map(s => s.from)`. The runtime adds `lead` once when publishing `window.__director.cuts`. If you publish it yourself, add `lead` once before assigning the array. With a 2-second lead and 1.5× playback, story second 3 is page second 5 and film second 3⅓ (frame 200 at 60 fps). See [upgrading](upgrading.md) to check an existing cut.
+
+## Supply review details
+
+The [standard layout](project-layout.md) supplies named tracks automatically. A page can instead set `window.__reviewDetails` to `{ clock, tracks }`. Choose one clock for all clip times. Use `'story'` (the default), `'page'` or `'film'`. The older `'source'` means `'story'`. This setting never changes the clock of `__director.cuts`.
+
+Each track has `{ id, kind, label, clips }` and can specify `declFile` for the file that places its clips. Each clip needs a unique `id` on its track and a span from `start` (inclusive) to `end` (exclusive). The following clip fields are optional.
+
+- `track` to group a clip on a `kind: 'shot'` track, just like a tag in `SHOTS`.
+- `file` and `component` for the implementation path and component name.
+- `media: { src, in, out }` for the media path and source range, with optional `rate` and `audioRef`. The timeline passes this metadata through unchanged.
+- `label`, `text` and `source` for a display name, wording and source description or path.
 
 ## Make frames reproducible
 

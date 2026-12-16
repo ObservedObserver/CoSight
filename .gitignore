@@ -12,3 +12,6 @@ node_modules
 /templates/*.js
 /templates/*.mjs
 /.types/
+
+# Internal planning docs (not published)
+/internal-docs/

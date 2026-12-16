@@ -37,6 +37,7 @@
     "docs/page-contract.md",
     "docs/project-layout.md",
     "docs/agent-guide.md",
+    "docs/upgrading.md",
     "adapters/codex/AGENTS.md",
     ".types/vite-plugin.d.mts"
   ],

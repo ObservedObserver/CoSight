@@ -172,8 +172,8 @@ function cleanAnchor(n: DraftNote) {
     }
     if (n.ctx != null) {
         if (typeof n.ctx !== 'object' || Array.isArray(n.ctx)) throw new Error(msg('notes.ctx'));
-        const ctx = { chapter: short(n.ctx.chapter, 80), sub: short(n.ctx.sub, 200), shot: pick(n.ctx.shot, ['id', 'label', 'source']),
-            voice: pick(n.ctx.voice, ['id', 'text', 'source']), target: pick(n.ctx.target, ['track', 'kind', 'id', 'label', 'source']) };
+        const ctx = { chapter: short(n.ctx.chapter, 80), sub: short(n.ctx.sub, 200), shot: pick(n.ctx.shot, ['id', 'label', 'source', 'ref', 'role']),
+            voice: pick(n.ctx.voice, ['id', 'text', 'source']), target: pick(n.ctx.target, ['track', 'kind', 'id', 'label', 'source', 'ref', 'role']) };
         for (const k of Object.keys(ctx) as (keyof typeof ctx)[]) if (ctx[k] === undefined) delete ctx[k];
         if (Object.keys(ctx).length) out.ctx = ctx;
     }
@@ -239,8 +239,10 @@ function cleanNote(n: DraftNote, page: string, round: number, role?: string): Re
     role = n.role ?? role;
     if (role != null && (typeof role !== 'string' || !role.trim())) throw new Error(msg('notes.roleType'));
     role = role?.trim();
-    const id = n.id ?? sha([page, round, role, n.t, n.text, n.audio]);
-    return { id, page, round, t: n.t, text: n.text, ...(role && { role }), ...(n.audio && { audio: n.audio }), ...cleanAnchor(n), at: new Date().toISOString() };
+    const anchor = cleanAnchor(n), target = anchor.ctx?.target;
+    const identity = target ? [target.ref || [target.track, target.kind, target.id]] : [];
+    const id = n.id ?? sha([page, round, role, n.t, n.text, n.audio, ...identity]);
+    return { id, page, round, t: n.t, text: n.text, ...(role && { role }), ...(n.audio && { audio: n.audio }), ...anchor, at: new Date().toISOString() };
 }
 
 export function applyNotes(root: string, { page, round, action, notes, role, id }: NoteUpdate) {

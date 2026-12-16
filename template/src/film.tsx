@@ -6,15 +6,21 @@ import { Rerender } from './scenes/c2_cache';
 import { Subtitles } from './subs';
 import { at, VO_TOTAL } from './vo';
 
-type Shot = { id: string; from: number; to: number; C: React.ComponentType<{ from: number; to: number }> };
+type Shot = {
+    id: string; from: number; to: number;
+    /** Optional review group. Leave out for the main track. Render order and cuts stay the same. */
+    track?: string;
+    C: React.ComponentType<{ from: number; to: number }>;
+};
 
 /**
- * The shot list: what is on screen from when to when, on the film clock (seconds). Cuts sit on the narration
+ * The shot list: what is on screen from when to when, in story seconds. Cuts sit on the narration
  * (`at('l2')` is where line l2 starts), so they move with the voice. vk renders the film in segments split at these
  * cuts, and the review page shows the list as the shot lane.
  */
 export const FILM_DURATION = VO_TOTAL + 0.4;
 export const SHOTS: Shot[] = [
+    // Example insert: { id: 'desk', from: 4, to: 7, C: Desk, track: 'broll' },
     { id: 'title', from: 0, to: at('l2') - 0.3, C: Title },
     { id: 'clock', from: at('l2') - 0.3, to: at('l3') - 0.2, C: Clock },
     { id: 'rerender', from: at('l3') - 0.2, to: FILM_DURATION, C: Rerender },

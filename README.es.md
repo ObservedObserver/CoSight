@@ -22,10 +22,13 @@ npx cosight setup
 npx cosight doctor
 npx cosight dev --detach
 npx cosight check
+npx cosight timeline
 npx cosight review
 ```
 
 Abre la URL que muestra el último comando, reproduce el vídeo de ejemplo de 12 segundos y consulta las marcas de narración en la línea de tiempo.
+
+Añade `track: 'broll'` a un plano de `SHOTS` para agruparlo en la pista de B-roll sin cambiar el montaje.
 
 El [paquete cosight](https://www.npmjs.com/package/cosight) incluye el comando `cosight` y su alias `vk`. Una vez instaladas las dependencias del proyecto, puedes usar `npx vk` en el directorio del proyecto.
 
@@ -64,6 +67,8 @@ claude plugin install cosight@cosight-local
 Abre una sesión nueva de Claude Code en el directorio del vídeo y ejecuta `/cosight:film`. Para usar el complemento en una sola sesión, ejecuta `claude --plugin-dir "/absolute/path/to/CoSight/adapters/claude-code"` desde el directorio del vídeo y sustituye la ruta del ejemplo por la ruta real.
 
 ## Proyectos existentes
+
+Si ya usas CoSight, consulta la [guía de actualización](docs/upgrading.md).
 
 Ejecuta `npm install -D cosight`. Para guardar los comentarios en el proyecto, importa `videoKit` desde `cosight/vite` y añade `videoKit()` a la lista de complementos de Vite. El entorno de ejecución de React está disponible en `cosight/runtime`. Consulta la [especificación de la página](docs/page-contract.md), la [estructura del proyecto](docs/project-layout.md) y las [notas de diseño](docs/design-notes.md).
 

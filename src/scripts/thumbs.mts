@@ -9,6 +9,7 @@ import { renderGuard } from './lib/resources.mjs';
 import { capture, deps, launch, loadConfig, openPage, otherRenders, pickWorkers, pool, probeClock, run, step, writeJsonAtomic } from './lib/core.mjs';
 import { reviewFingerprint } from './lib/review-rounds.mjs';
 import { claimThumbs, readThumbs, thumbsDir } from './lib/review-thumbs.mjs';
+import { frameAt } from '../templates/vk-timeline.mjs';
 
 const cols = 10;
 const perSheet = 100;
@@ -21,7 +22,8 @@ async function captureFrames(browser: Browser, cfg: ProjectConfig, { info, srcFp
     const groups = Array.from({ length: lanes }, (_, n) => ({
         first: Math.floor(n * count / lanes), end: Math.floor((n + 1) * count / lanes),
     }));
-    const target = (k: number) => Math.min(info.total - 1, Math.round((k + 0.5) * every * outFps));
+    const timebase = { sourceFps: srcFps, outputFps: outFps, lead: 0, totalFrames: info.total };
+    const target = (k: number) => frameAt((k + 0.5) * every, timebase);
     const walk = !info.pure && cfg.preroll !== 0;
     const stride = Math.max(1, Math.round(outFps / 4));
     const missing: number[] = [];

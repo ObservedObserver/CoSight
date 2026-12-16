@@ -16,10 +16,20 @@ Run commands beside `video-kit.json`. In this guide, `vk` means the project's `.
 ## Review and revise
 
 1. Run `vk review`, adding `--audio out/mix.wav` for a cut with a mix. Open the complete URL, share it with the reviewer and keep the server running. Use `--blind` for an independent review. Use `vk proxy` when a reviewer needs a video file. Get permission before sending material to an external service.
-2. Read `vk notes` before revising. Use each note's shot, source file, region and proposed edit to locate the change. Answer each note with `vk notes --resolve ID --as done --reply "What changed"`. Use `declined` with a reason or `question` with the information you need.
+2. Read `vk notes`. Before editing, run `vk timeline --note ID` with the full ID or a unique prefix of at least four characters. Check the current target, region and any stale timing proposal. Answer each note with `vk notes --resolve ID --as done --reply "What changed"`. Use `declined` with a reason or `question` with the information you need.
 3. Run `vk review` again and check `vk diff` for missed edits or unexpected changes. Stop a server you started with `vk dev --stop` when review ends.
 
 The CLI uses English. Reviewers choose the interface language in the browser. Preserve the original wording of notes and replies.
+
+## Find the source
+
+In `vk notes`, main shots read `Shot desk`. For video on another track, `Target: B-roll broll/desk` gives the role label and the address `track ID/clip ID`. Edit content at the implementation (`implementation`) and placement at the declaration (`decl`, shown as `placed`). A line prefixed with `~` is a hint. Verify it before editing.
+
+Run `vk timeline` for the live list. Add `--json` for structured output.
+
+- Use `--at 5` for active clips and clocks or `--from 4 --to 7` for overlapping clips.
+- Filter by role with `--role broll` or track ID with `--track broll`. Review search accepts `role:broll` and `track:broll`.
+- Use `--clip broll/desk` for one clip, `--source src/scenes/c1_desk.tsx` for an implementation or declaration file, or `--media out/voice.wav` for a declared media or source path.
 
 ## Export
 

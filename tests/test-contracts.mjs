@@ -17,6 +17,7 @@ test('public entry points and review assets', () => {
     assert.ok(existsSync(require.resolve('cosight/runtime')));
     assert.equal(videoKit().name, 'cosight');
     assert.equal(videoKit().apply, 'serve');
+    assert.ok(UI_FILES.includes('vk-timeline.mjs'));
     for (const file of [...UI_FILES, 'vk-review-probe.js']) assert.ok(existsSync(join('templates', file)), file);
     const run = (...args) => spawnSync(process.execPath, [pkg.bin.cosight, ...args], { encoding: 'utf8' });
     const help = run('--help');
