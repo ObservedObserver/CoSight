@@ -84,12 +84,15 @@ function scaler(ffmpeg: string, w: number, h: number, each: (px: Buffer) => void
  * Walk the whole film at `rate` frames per film second. `cfg.url` may be a tree's address (lib/tree-server.mjs).
  * `lanes` caps the pages used at once (a background job should leave the machine usable).
  */
-export async function scanFilm(browser: Browser, cfg: ProjectConfig, { ffmpeg, rate = FP_RATE, w = FP_W, h = FP_H, lanes: cap = null, onProgress = null }: {
-    ffmpeg: string; rate?: number; w?: number; h?: number; lanes?: number | null;
+export async function scanFilm(browser: Browser, cfg: ProjectConfig, { ffmpeg, rate = FP_RATE, w = FP_W, h = FP_H, lanes: cap = null, onProgress = null, sampleFrames }: {
+    ffmpeg: string; rate?: number; w?: number; h?: number; lanes?: number | null; sampleFrames?: number[];
     onProgress?: ((progress: number) => void) | null;
 }): Promise<Fingerprint> {
     const { info, outFps, srcFps } = await probeClock(browser, cfg, { outFps: rate });
-    const total = info.total;
+    // A comparison may need the old film at fractional frame positions on the new film's clock.
+    // These sparse samples belong to this pair only. Never save them as a regular fingerprint.
+    const total = sampleFrames?.length ?? info.total;
+    const position = (i: number) => sampleFrames?.[i] ?? i;
     const pre = info.pure || cfg.preroll === 0 ? 0 : Math.round(cfg.preroll * srcFps);
     const guard = renderGuard(cfg.dir, cfg.dir);
     guard.check();
@@ -109,7 +112,7 @@ export async function scanFilm(browser: Browser, cfg: ProjectConfig, { ffmpeg, r
             const e = errors.get(key);
             if (e) e.t = Math.min(e.t, cur / outFps); else errors.set(key, { t: cur / outFps });
         };
-        const start = Math.max(0, a - pre);
+        const start = Math.max(0, Math.floor(position(a)) - pre);
         const { page, cdp } = await openPage(browser, cfg, { t: start / srcFps, fps: srcFps, size: info.size, onError });
         let n = 0;
         const sc = scaler(ffmpeg, w, h, (px) => {
@@ -118,11 +121,11 @@ export async function scanFilm(browser: Browser, cfg: ProjectConfig, { ffmpeg, r
             doneFrames++;
         });
         try {
-            for (let f = start; f < a; f++) await step(page, f);
+            for (let f = start; f < position(a); f++) await step(page, f);
             for (let f = a; f < b; f++) {
                 guard.checkScan(lanes);
-                cur = f;
-                const rects = await stepSettled(page, f);
+                cur = position(f);
+                const rects = await stepSettled(page, cur);
                 if (rects.length) {
                     soft[f] = 1;
                     softRects[f] = rects.map((v, k) => (k % 4 < 2 ? Math.max(0, Math.floor(v * (k % 2 ? h : w)) - 1) : Math.min(k % 2 ? h : w, Math.ceil(v * (k % 2 ? h : w)) + 1)));
@@ -139,7 +142,7 @@ export async function scanFilm(browser: Browser, cfg: ProjectConfig, { ffmpeg, r
         }
     }));
     return {
-        version: 2, rate, w, h, frames: total, duration: total / outFps, size: info.size,
+        version: 2, rate, w, h, frames: total, duration: info.total / outFps, size: info.size,
         cuts: (info.cuts || []).map((c) => (c * srcFps) / outFps),   // page seconds → film seconds
         errors: [...errors].map(([text, e]) => ({ t: e.t, text })).sort((x, y) => x.t - y.t),
         data, soft, softRects,

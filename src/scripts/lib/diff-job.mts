@@ -1,3 +1,4 @@
+import type { VoiceComparison } from './audio-diff.mjs';
 import { errorMessage, errorCode } from './errors.mjs';
 import type { Browser } from 'playwright-core';
 import type { ReviewNote } from '../../types/review.js';
@@ -20,12 +21,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { renderGuard } from './resources.mjs';
 import { deps, launch, readJson, sha, writeJsonAtomic } from './core.mjs';
-import { alignShots, buildHunks, checkNotes, pictureChanges, structureChanges, PICTURE } from './diff.mjs';
+import { alignShots, buildHunks, checkNotes, filmDuration, persistentBand, pictureChanges, structureChanges, toA, PICTURE, type PicturePass } from './diff.mjs';
 import { FP_H, FP_RATE, FP_W, fpKey, loadFingerprint, readStructure, recapture, saveFingerprint, scanFilm } from './fingerprint.mjs';
 import { checkpointDir, checkpointOf, compareTrees, readCheckpoint, treeFiles } from './trees.mjs';
 import { TREE_PREFIX, serveTree, treesServable } from './tree-server.mjs';
 
-export const DIFF_VERSION = 2;
+export const DIFF_VERSION = 4;
 /** What a note can point at in the older version: enough of its tracks to place the note's window (see checkNotes). */
 const anchorsOf = (structure: Structure) => Object.fromEntries(Object.entries(structure?.tracks || {}).map(([id, clips]) => [id, clips.map((c) => ({ id: c.id, start: c.start, end: c.end }))]));
 const LOCK_MAX_AGE = 15 * 60_000;
@@ -82,7 +83,10 @@ async function loadSide(browser: Browser, cfg: ProjectConfig, cp: Checkpoint, { 
         const t0 = Date.now();
         const structure = await readStructure(browser, tcfg, { onError: (s) => pageErrors.push(s) });
         const fp = await scanFilm(browser, tcfg, { ffmpeg, rate: FP_RATE, w: FP_W, h: FP_H, lanes, onProgress });
-        saveFingerprint(cfg.dir, key, fp, { tree: cp.id, structure });
+        // Keep the in-memory fingerprint identical to what a cache hit returns.
+        // Pixel classification needs the chapter track on the first comparison.
+        fp.structure = structure;
+        saveFingerprint(cfg.dir, key, fp, { tree: cp.id });
         log?.(`scanned ${cp.id} (${fp.frames} frames, ${((Date.now() - t0) / 1000).toFixed(1)} s, via ${served.via})`);
         return { fp, structure, scanned: true, key, cp };
     } catch (e) {
@@ -132,16 +136,43 @@ export async function computeDiff(cfg: ProjectConfig, a: Checkpoint, b: Checkpoi
             const { chromium, ffmpeg } = deps(cfg.dir);
             renderGuard(cfg.dir, cfg.dir).check();
             const browser = await launch(chromium);
-            let A, B, segs, picture: ReturnType<typeof pictureChanges> = [];
+            let A, B, segs, voice: VoiceComparison;
+            type Runs = ReturnType<typeof pictureChanges>;
+            let picture: Runs = [], motion: Runs = [], strip: Runs = [];
             try {
-                A = await loadSide(browser, cfg, a, { ffmpeg, lanes, log, onProgress: (p) => beat(p * 0.5) });
-                B = same ? A : await loadSide(browser, cfg, b, { ffmpeg, lanes, log, onProgress: (p) => beat(0.5 + p * 0.5) });
-                segs = alignShots(A.structure.tracks?.shots, B.structure.tracks?.shots, A.fp.duration, B.fp.duration);
+                A = await loadSide(browser, cfg, a, { ffmpeg, lanes, log, onProgress: (p) => beat(p * 0.4) });
+                B = same ? A : await loadSide(browser, cfg, b, { ffmpeg, lanes, log, onProgress: (p) => beat(0.4 + p * 0.4) });
+                voice = { a: A.structure.tracks.voice ?? [], b: B.structure.tracks.voice ?? [], matches: new Map<string, boolean>() };
+                segs = alignShots(A.structure.tracks?.shots, B.structure.tracks?.shots,
+                    filmDuration(A.fp, A.structure), filmDuration(B.fp, B.structure), { voice });
                 if (!same) {
-                    picture = pictureChanges(A.fp, B.fp, segs);
+                    beat(0.8);
+                    const band = persistentBand(A.fp, B.fp, segs);
+                    const pass: PicturePass = { band, layer: 'local' };
+                    picture = pictureChanges(A.fp, B.fp, segs, PICTURE, pass);
+                    // A shifted cut can land between the 5 Hz samples. Verify
+                    // suspected local edits at the actual corresponding time.
+                    const indices = new Map<number, number>();
+                    const sampleFrames: number[] = [];
+                    for (const p of picture) for (const [ia, ib] of p.samples) {
+                        const at = toA(segs, ib / B.fp.rate);
+                        if (at?.exact && Math.abs(at.t * A.fp.rate - ia) > 1e-6) {
+                            indices.set(ib, sampleFrames.length);
+                            sampleFrames.push(at.t * A.fp.rate);
+                        }
+                    }
+                    if (sampleFrames.length) {
+                        const served = await serveTree(cfg, a.id);
+                        try {
+                            const fp = await scanFilm(browser, { ...cfg, url: served.url }, { ffmpeg, lanes: 1, sampleFrames, onProgress: p => beat(0.8 + p * 0.15) });
+                            pass.aligned = { fp, indices };
+                            picture = pictureChanges(A.fp, B.fp, segs, PICTURE, pass);
+                            log?.(`checked ${sampleFrames.length} shifted frames on the shot clock`);
+                        } finally { await served.close(); }
+                    }
                     // A change seen on one or two samples only may be a frame caught before its footage or picture
                     // arrived (measured: about one frame in 4,000 on a film full of video). Look at those again, slowly.
-                    const brief = picture.filter((p) => p.samples.length <= BRIEF);
+                    const brief = picture.filter((p) => p.samples.length <= BRIEF && !p.samples.some(([, ib]) => indices.has(ib)));
                     if (brief.length && brief.length <= 40) {
                         let healed = 0;
                         for (const [side, pick] of [[A, 0], [B, 1]] as const) {
@@ -151,24 +182,37 @@ export async function computeDiff(cfg: ProjectConfig, a: Checkpoint, b: Checkpoi
                                 if (n) { saveFingerprint(cfg.dir, side.key, side.fp, { tree: side.cp.id, structure: side.structure }); healed += n; }
                             } finally { await served.close(); }
                         }
-                        if (healed) { picture = pictureChanges(A.fp, B.fp, segs); log?.(`re-captured ${healed} frame(s) that had been caught too early`); }
+                        if (healed) { picture = pictureChanges(A.fp, B.fp, segs, PICTURE, pass); log?.(`re-captured ${healed} frame(s) that had been caught too early`); }
+                    }
+                    if (band) strip = pictureChanges(A.fp, B.fp, segs, PICTURE, { band, layer: 'band' });
+                    if (segs.some(s => s.kind === 'same' && (Math.abs(s.a[0] - s.b[0]) > 0.001 || Math.abs(s.a[1] - s.b[1]) > 0.001))) {
+                        motion = pictureChanges(A.fp, B.fp, segs, PICTURE, { ...pass, layer: 'motion' });
                     }
                 }
             } finally {
                 await browser.close();
             }
-            const structure = same ? [] : structureChanges(A.structure, B.structure, segs);
+            beat(0.95);
             let sound: AudioChange[] = [];
             const fa = a.ref?.audio?.file, fb = b.ref?.audio?.file;
             if (audio && fa && fb && fa !== fb) {
-                try { sound = await audio(path.join(cfg.dir, '.video-kit', 'checkpoints', fa), path.join(cfg.dir, '.video-kit', 'checkpoints', fb), { ffmpeg, segs }); }
+                try { sound = await audio(path.join(cfg.dir, '.video-kit', 'checkpoints', fa), path.join(cfg.dir, '.video-kit', 'checkpoints', fb), { ffmpeg, segs, voice }); }
                 catch (e) { log?.('audio comparison failed: ' + errorMessage(e)); }
             }
 
-            const hunks = buildHunks({ picture, structure, audio: sound, segs, sB: B.structure });
+            const structure = structureChanges(A.structure, B.structure, segs, voice.matches);
+            const clocks = { segs, sB: B.structure };
+            const hunks = buildHunks({ picture, structure, audio: sound.filter(c => !c.background), ...clocks });
+            // Never union a persistent overlay or a continuing bed with the
+            // local edits. Each layer has its own navigation and note matches.
+            const layers: FilmDiff['layers'] = {};
+            if (strip.length) layers.band = buildHunks({ picture: strip, ...clocks });
+            if (motion.length) layers.motion = buildHunks({ picture: motion, ...clocks });
+            if (sound.some(c => c.background)) layers.background = buildHunks({ audio: sound.filter(c => c.background), ...clocks });
+            for (const [name, rows] of Object.entries(layers)) for (const row of rows) row.id = name + '-' + row.id;
             result = {
-                ...base, durations: { a: A.fp.duration, b: B.fp.duration }, structured: { a: !!A.structure.ok, b: !!B.structure.ok, reason: B.structure.reason || A.structure.reason || '' },
-                align: segs, hunks, anchorsA: anchorsOf(A.structure),
+                ...base, durations: { a: filmDuration(A.fp, A.structure), b: filmDuration(B.fp, B.structure) }, structured: { a: !!A.structure.ok, b: !!B.structure.ok, reason: B.structure.reason || A.structure.reason || '' },
+                align: segs, hunks, ...(Object.keys(layers).length && { layers }), anchorsA: anchorsOf(A.structure),
                 errors: B.fp.errors.slice(0, 20), ms: Date.now() - t0,
             };
         }
@@ -188,18 +232,22 @@ export async function computeDiff(cfg: ProjectConfig, a: Checkpoint, b: Checkpoi
 /** The stored result with the notes of round A checked against it (see checkNotes), and where each side is served. */
 export function withNotes(_cfg: ProjectConfig, diff: FilmDiff, notes: ReviewNote[]) {
     const media = (audio: CheckpointAudio | null) => (audio?.file ? '/.video-kit/checkpoints/' + audio.file.split('/').map(encodeURIComponent).join('/') : null);
-    const { checks, hunks } = checkNotes(diff.hunks, notes, diff.align, { tracks: diff.anchorsA || {} });
-    // Older checkpoints contain Chinese labels. Format them for this reader without changing the cache.
-    for (const hunk of hunks) {
-        if (hunk.details) hunk.details = hunk.details.map((d: Change) => ({ ...d, what: describeChange(d) }));
-    }
+    const annotate = (rows: FilmDiff['hunks']) => {
+        const result = checkNotes(rows, notes, diff.align, { tracks: diff.anchorsA || {} });
+        for (const hunk of result.hunks) {
+            if (hunk.details) hunk.details = hunk.details.map((d: Change) => ({ ...d, what: describeChange(d) }));
+        }
+        return result;
+    };
+    const { checks, hunks } = annotate(diff.hunks);
+    const layers = Object.fromEntries(Object.entries(diff.layers || {}).map(([name, rows]) => [name, annotate(rows)]));
     const { anchorsA, ...rest } = diff;
     if (diff.structured?.reason) rest.structured = { ...diff.structured, reason: describeProbeFailure(diff.structured.reason) };
     // the notes the change points answer, enough of each to name it beside the change
-    const cited = new Set(hunks.flatMap(h => h.notes));
+    const cited = new Set([...hunks, ...Object.values(layers).flatMap(l => l.hunks)].flatMap(h => h.notes));
     const named = Object.fromEntries((notes || []).filter((n) => cited.has(n.id)).map((n) => [n.id, { t: n.t, text: String(n.text || '').replace(/\s+/g, ' ').slice(0, 80), status: n.resolution?.status || 'open' }]));
     return {
-        ...rest, hunks, checks, notes: named,
+        ...rest, hunks, checks, layers, notes: named,
         a: { ...diff.a, url: TREE_PREFIX + diff.a.tree + '/', audioUrl: media(diff.a.audio) },
         b: { ...diff.b, url: TREE_PREFIX + diff.b.tree + '/', audioUrl: media(diff.b.audio) },
     };
