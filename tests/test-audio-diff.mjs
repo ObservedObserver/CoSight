@@ -10,11 +10,11 @@ import { audioChanges } from '../scripts/lib/audio-diff.mjs';
 const ffmpeg = createRequire(new URL('./fixture/package.json', import.meta.url))('ffmpeg-static');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vk-audio-diff-'));
 const rate = 8000;
-function tone(name, duration, gains = []) {
+function tone(name, duration, gains = [], frequency = 400) {
     const file = path.join(dir, name + '.wav');
     const gain = gains.reduceRight((rest, [start, end, amplitude]) =>
         `if(between(n,${Math.round(start * rate)},${Math.round(end * rate) - 1}),${amplitude},${rest})`, '1');
-    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `sine=frequency=400:sample_rate=${rate}:duration=${duration}`,
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `sine=frequency=${frequency}:sample_rate=${rate}:duration=${duration}`,
         '-af', `aeval='val(0)*(${gain})':c=mono`, '-c:a', 'pcm_s16le', file]);
     return file;
 }
@@ -80,6 +80,39 @@ try {
     const blip = tone('blip', 3, [[1, 1.1, 2]]);
     assert.deepEqual(await compare(original, blip), []);
     console.log('ok  0.1 s blip is dropped');
+
+    const clips = (start = 0) => [{ id: 'line', text: 'repeat', start, end: start + 3 }];
+    const voice = { a: clips(), b: clips(), matches: new Map() };
+    const rerecorded = tone('new-take', 3, [], 700);
+    assert.deepEqual(await compare(original, rerecorded, { voice }), []);
+    assert.equal(voice.matches.get('line'), false);
+    console.log('ok  different waveform at equal RMS and identical words is a retake');
+
+    const offset = { a: clips(), b: [{ id: 'line', text: 'repeat', start: 0.000625, end: 3 }], matches: new Map() };
+    await compare(original, louder, { voice: offset });
+    assert.equal(offset.matches.get('line'), true);
+    console.log('ok  timestamp rounding and gain do not imply a new take');
+
+    const delay = 0.045;
+    const pulse = [[0.1, 0.4, 0.1], [1.1, 1.4, 0.1], [2.1, 2.4, 0.1]];
+    const source = tone('pulse', 3, pulse);
+    const moved = (name, gains) => tone(name, 3 + delay, gains.map(([x,y,g]) => [x + delay, y + delay, g]));
+    const opts = { voice: { a: clips(), b: clips(delay), matches: new Map() },
+        segs: [{ kind: 'added', a: null, b: [0, delay] }, { kind: 'same', a: [0, 3], b: [delay, 3 + delay] }] };
+    assert.deepEqual(await compare(source, moved('shifted', pulse), opts), []);
+    assert.equal(opts.voice.matches.get('line'), true);
+    const bed = await compare(source, moved('bed', pulse.map(([x,y]) => [x,y,0.2])), opts);
+    assert.deepEqual(bed.map(c => c.background), [true, true, true]);
+    const pair = await compare(source, moved('pair', [[0.1, 0.4, 0.2], [1.1, 1.4, 0.2], pulse[2]]), opts);
+    assert.deepEqual(pair.map(c => c.background), [true, true]);
+    const single = await compare(source, moved('single', [[0.1, 0.4, 0.2], ...pulse.slice(1)]), opts);
+    assert.equal(single.length, 1);
+    assert.ok(!single[0].background);
+    const gain = await compare(source, moved('gain', [...pulse, [2.5, 2.9, 2]]), opts);
+    assert.equal(gain.length, 1);
+    assert.ok(!gain[0].background && gain[0].db === 6);
+    assert.ok(Math.abs(gain[0].b[0] - 2.545) < 1e-6);
+    console.log('ok  fractional shift preserves a real gain edit and separates repeated quiet changes');
 
     const bad = path.join(dir, 'unreadable.wav');
     fs.writeFileSync(bad, 'this is not audio');

@@ -350,6 +350,10 @@ export default {
     "compare.extra": "Outside notes",
     "compare.note": "Note at ",
     "compare.approx": "Shot duration changed. Picture differences are approximate.",
+    "compare.layer.local": "Local edits",
+    "compare.layer.motion": "Shifted motion",
+    "compare.layer.background": "Quiet audio",
+    "compare.layer.band": "Persistent strip",
     "compare.changes": " changes",
     "compare.count": {
         "one": "{0} change",

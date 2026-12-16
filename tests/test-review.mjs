@@ -154,6 +154,9 @@ try {
     const oldWrite = await page.request.post(new URL('/__vk/notes',url).href, {data:{page:'', round:1, notes:[]}});
     ok('stale review cannot rewrite archived feedback', oldWrite.status() === 409);
     await page.goto(url.replace('round=1','round=2') + '&panel=notes');
+    // The page starts a detached diff on R2. Let it release the shared
+    // fixture before a new round and cleanup can remove its checkpoint.
+    await page.waitForFunction(() => window.__vkCompare?.state().status === 'ready', null, { timeout: 30000 });
     await page.locator('#round-chip').click();
     await page.locator('#round-new').click();
     await page.locator('#round-new-confirm').click();   // opening a round asks once

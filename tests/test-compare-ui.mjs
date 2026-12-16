@@ -148,6 +148,24 @@ async function coldDiff(page, url, vk) {
     } finally { release(); await job; }
 }
 
+async function layerChecks(page, diff) {
+    // Replay a persistent strip in addition to the two real changes.
+    const band = { ...diff.hunks[0], id: 'band-h1', b: [0, 12], notes: [], inScope: false };
+    await page.route('**/__vk/diff?**', route => route.fulfill({ json: {
+        status: 'ready', pair: { round: 1 }, diff: { ...diff, layers: { band: { hunks: [band], checks: {} } } },
+    } }), { times: 1 });
+    await page.evaluate(() => window.__vkCompare.reload());
+    await openDetails(page, 'cmp-panel');
+    const clips = () => page.evaluate(() => window.extraTimeline.tracks.find(t => t.kind === 'diff').clips.map(c => c.id));
+    ok('local changes are the initial comparison layer', isDeepStrictEqual(await clips(), ['h1', 'h2']));
+    await page.click('.cmp-layers [data-layer="band"]');
+    ok('switching layers updates the drawer and scrubber together', isDeepStrictEqual(await clips(), ['band-h1']) &&
+        isDeepStrictEqual(await scrubberMarks(page), [true, true, true]));
+    await page.click('.cmp-layers [data-layer="local"]');
+    ok('returning to local changes restores the gap', isDeepStrictEqual(await clips(), ['h1','h2']) &&
+        isDeepStrictEqual(await scrubberMarks(page), [true, false, true]));
+    await page.evaluate(() => window.__vkCompare.reload());
+}
 async function panel(page, hunks) {
     await page.click('#cmp-toggle');
     await page.waitForFunction(() => window.__vkCompare.state().oldReady);
@@ -536,6 +554,7 @@ async function run() {
         ok('the diff scan reports no film errors', !diff.errors?.length, diff.errors);
         try {
             await panel(page, diff.hunks);
+            await layerChecks(page, diff);
             await modeChecks(page);
             await navigation(page, diff.hunks);
             await watchAndNote(page, diff.hunks[0]);

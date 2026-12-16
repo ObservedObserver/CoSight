@@ -37,7 +37,7 @@ export interface PictureRun {
 export interface Picture {
     b: number[]; score: number; peak: number; regions: Box[]; approx?: boolean;
 }
-export interface AudioChange { b: number[]; a: number[]; what: string; db: number }
+export interface AudioChange { b: number[]; a: number[]; what: string; db: number; background?: boolean }
 export interface Hunk {
     id: string; b: number[]; a: number[]; kinds: string[]; details: Change[];
     targets: { shots: string[]; voice: string[]; chapter: string };
@@ -46,7 +46,9 @@ export interface Hunk {
 export interface DiffSide { tree: string; audio: CheckpointAudio | null }
 export interface FilmDiff {
     a: DiffSide; b: DiffSide; identical?: boolean; version: number;
-    align: Segment[]; hunks: Hunk[]; anchorsA: Structure['tracks'];
+    align: Segment[]; hunks: Hunk[];
+    layers?: Partial<Record<'motion' | 'band' | 'background', Hunk[]>>;
+    anchorsA: Structure['tracks'];
     files: { added: string[]; changed: string[]; removed: string[] };
     errors: Fingerprint['errors']; ms: number;
     durations?: { a: number; b: number };

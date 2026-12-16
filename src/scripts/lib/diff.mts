@@ -19,6 +19,15 @@ import type { Structure, Fingerprint, Segment, Change, PictureRun, Picture, Audi
 /* ------------------------------------------------------------ alignment */
 
 const EPS = 1e-3;
+const TIME_TOL = 0.05;
+
+// The scan length is rounded to whole samples (200 ms). Prefer the director's
+// clock when available, and let a final cut within one source frame end the film.
+export function filmDuration(fp: Fingerprint, structure: Structure) {
+    const duration = structure.duration ?? fp.duration;
+    const end = structure.tracks.shots?.at(-1)?.end;
+    return end != null && Math.abs(end - duration) <= 0.02 ? end : duration;
+}
 
 /** Longest common subsequence of two id lists → pairs of indices [i, j], increasing. */
 export function lcs<T>(a: T[], b: T[], same = (x: T, y: T) => x === y) {
@@ -43,7 +52,7 @@ export function lcs<T>(a: T[], b: T[], same = (x: T, y: T) => x === y) {
  * 'added'    only B has it (a null)        'removed'  only A has it (b null)
  * With no shot list on either side the films are tied second for second.
  */
-export function alignShots(shotsA: Clip[], shotsB: Clip[], durA: number, durB: number, { tol = 0.02 } = {}) {
+export function alignShots(shotsA: Clip[], shotsB: Clip[], durA: number, durB: number, { tol = 0.02, voice }: { tol?: number; voice?: { a: Clip[]; b: Clip[] } } = {}) {
     const segs: Segment[] = [];
     const push = (a: number[] | null, b: number[] | null, kind?: "same" | "retimed" | "replaced", by?: string) => {
         const la = a ? a[1] - a[0] : 0, lb = b ? b[1] - b[0] : 0;
@@ -81,11 +90,54 @@ export function alignShots(shotsA: Clip[], shotsB: Clip[], durA: number, durB: n
         const A = shotsA[i], B = shotsB[j];
         gap(Math.max(ca, A.start), Math.max(cb, B.start), i, j);
         const a = [Math.max(ca, A.start), Math.max(ca, A.end)], b = [Math.max(cb, B.start), Math.max(cb, B.end)];
+        // A cut in the middle of a pause can move by a frame or two when
+        // the preceding shot is retimed. Keep that sliver at the edit instead
+        // of stretching every sample of the following shot.
+        const previous = segs.at(-1);
+        const drift = (b[1] - b[0]) - (a[1] - a[0]);
+        if (previous?.kind === 'retimed' && Math.abs(drift) <= TIME_TOL && Math.abs(drift) > EPS &&
+            previous.a[1] === a[0] && previous.b[1] === b[0] && Math.min(a[1] - a[0], b[1] - b[0]) > TIME_TOL) {
+            if (drift > 0) b[0] += drift;
+            else a[0] -= drift;
+            previous.a[1] = a[0];
+            previous.b[1] = b[0];
+            if (Math.abs((previous.b[1] - previous.b[0]) - (previous.a[1] - previous.a[0])) <= EPS) previous.kind = 'same';
+        }
         push(a, b, Math.abs((a[1] - a[0]) - (b[1] - b[0])) <= tol ? 'same' : 'retimed', A.id);
         ca = a[1]; cb = b[1]; ia = i + 1; ib = j + 1;
     }
     gap(Math.max(ca, durA), Math.max(cb, durB), shotsA.length, shotsB.length);
+    if (voice) alignPauses(segs, voice);
     return segs;
+}
+
+// A cut can fall partway through a pause. If the narration starts on the
+// clock of one edge, keep that offset throughout the shot and leave the
+// small discrepancy at the adjacent edit. Never cross a gap or a spoken word.
+function alignPauses(segs: Segment[], voice: { a: Clip[]; b: Clip[] }) {
+    const old = new Map(voice.a.map(c => [c.id, c]));
+    for (const [i, s] of segs.entries()) {
+        if (s.kind !== 'retimed') continue;
+        const drift = (s.b[1] - s.b[0]) - (s.a[1] - s.a[0]);
+        if (Math.abs(drift) > 0.1) continue;
+        const lines = voice.b.filter(c => c.start < s.b[1] && c.end > s.b[0]);
+        if (lines.length !== 1) continue;
+        const b = lines[0], a = old.get(b.id);
+        if (!a || !b.text || a.text !== b.text || a.start < s.a[0] || a.end > s.a[1] ||
+            b.start < s.b[0] || b.end > s.b[1] || voice.a.some(c => c !== a && c.start < s.a[1] && c.end > s.a[0])) continue;
+        const offset = b.start - a.start;
+        const edge = Math.abs(s.b[1] - s.a[1] - offset) <= EPS ? 0 : 1;
+        const other = segs[edge === 0 ? i - 1 : i + 1];
+        if (other?.kind !== 'retimed' || other.a[1 - edge] !== s.a[edge] || other.b[1 - edge] !== s.b[edge]) continue;
+        if (Math.abs(s.b[1 - edge] - s.a[1 - edge] - offset) > EPS) continue;
+        const side = drift > 0 ? 'b' : 'a';
+        const cut = s[side][edge] + (edge === 0 ? 1 : -1) * Math.abs(drift);
+        const line = side === 'a' ? a : b;
+        if (edge === 0 ? cut > line.start : cut < line.end) continue;
+        s[side][edge] = cut;
+        other[side][1 - edge] = cut;
+        s.kind = 'same';
+    }
 }
 
 /** B time → { t (A time), seg, exact }, or null where A has nothing to compare with. */
@@ -230,16 +282,105 @@ export function softCellsOf(fpA: Fingerprint, ia: number, fpB: Fingerprint, ib: 
     return into;
 }
 
+// A chapter strip can change width throughout a film after one edit. Learn
+// its position from the matching shots, never crop a fixed part of the image.
+// Retain the strip on its own so it cannot join otherwise unrelated edits.
+export function persistentBand(a: Fingerprint, b: Fingerprint, segs: Segment[]) {
+    const chapters = b.structure?.tracks.chapters;
+    if (!chapters?.length) return;
+    const old = a.structure?.tracks.chapters;
+    const renamed = old && (old.length !== chapters.length ||
+        old.some((c, i) => (c.text ?? c.label) !== (chapters[i].text ?? chapters[i].label)));
+    if (!renamed && (chapters.length < 2 || !segs.some(s => s.kind !== 'same'))) return;
+    const { w, h, rate } = b;
+    const votes = new Uint32Array(h), frame = new Uint8Array(w * h);
+    // A title edit alone can affect only a few letters. Require the same
+    // cells to recur across the film, not just activity anywhere in a row.
+    const recurrent = renamed ? new Uint32Array(w * h) : null;
+    let total = 0;
+    for (let ib = 0; ib < b.frames; ib += Math.max(1, Math.floor(b.frames / 100))) {
+        const at = toA(segs, ib / rate);
+        if (!at?.exact) continue;
+        total++;
+        frame.fill(0);
+        frameDiff(a, Math.min(a.frames - 1, Math.round(at.t * rate)), b, ib, frame);
+        for (let y = 0; y < h; y++) {
+            let n = 0;
+            for (let x = y * w; x < (y + 1) * w; x++) {
+                n += frame[x];
+                if (recurrent) recurrent[x] += frame[x];
+            }
+            if (n >= w / 4) votes[y]++;
+        }
+    }
+    if (total < 10) return;
+    const wide = (v: number) => v >= 0.9 * total;
+    if (recurrent) {
+        for (let y = 0; y < h; y++) {
+            let n = 0;
+            for (let x = y * w; x < (y + 1) * w; x++) if (wide(recurrent[x])) n++;
+            if (n >= PICTURE.minCells) votes[y] = total;
+        }
+    }
+    const first = votes.findIndex(wide);
+    let last = first;
+    while (last + 1 < h && wide(votes[last + 1])) last++;
+    if (first < 0 || last - first + 1 > Math.ceil(h * 0.05) || (first > h * 0.1 && last < h * 0.9)) return;
+    // Include nearby lettering and the thin progress line.
+    return [Math.max(0, first - 3) * w, Math.min(h, last + 4) * w];
+}
+
+export interface PicturePass {
+    band?: number[];
+    layer?: 'local' | 'motion' | 'band';
+    // Only ambiguous sub-sample comparisons are captured at the exact time.
+    aligned?: { fp: Fingerprint; indices: Map<number, number> };
+}
+
+// Moving textures and periodic animations tied to film time change phase
+// after an insertion. Require motion in the same neighbourhood on BOTH sides.
+// A newly drawn object on a static background still counts as a local edit.
+function motionWindow(fp: Fingerprint, i: number) {
+    // Slow periodic motion can remain almost stationary near a turning point.
+    // Look up to three seconds in either direction, bounded by the shot.
+    const radius = 3 * fp.rate;
+    let start = Math.max(0, i - radius), end = Math.min(fp.frames, i + radius + 1);
+    for (const t of fp.cuts || []) {
+        const cut = Math.ceil(t * fp.rate);
+        if (cut <= i) start = Math.max(start, cut);
+        else { end = Math.min(end, cut); break; }
+    }
+    return { fp, i, start, end };
+}
+
+function moving({ fp, i, start: first, end: last }: ReturnType<typeof motionWindow>, cell: number) {
+    const { w, h, data } = fp;
+    const size = w * h * 1.5, x = cell % w, y = Math.floor(cell / w);
+    const start = Math.max(0, x - 3), end = Math.min(w - 1, x + 3);
+    for (let dt = 1; i - dt >= first || i + dt < last; dt++) {
+        for (let row = Math.max(0, y - 3); row <= Math.min(h - 1, y + 3); row++) {
+            const base = i * size + row * w;
+            for (let p = base + start; p <= base + end; p++) {
+                if (i - dt >= first && Math.abs(data[p] - data[p - dt * size]) > 2 ||
+                    i + dt < last && Math.abs(data[p] - data[p + dt * size]) > 2) return true;
+            }
+        }
+    }
+    return false;
+}
+
 /**
  * Stretches of B whose picture is not A's. Each: { b: [t0, t1], samples: [[frame of A, frame of B], …], score (mean
  * share of the frame that differs), peak (largest share), regions, approx (compared across a retimed shot) }.
  * Frames of B that A has no counterpart for (added or replaced stretches) are left to the structure layer.
  */
-export function pictureChanges(fpA: Fingerprint, fpB: Fingerprint, segs: Segment[], opts = PICTURE) {
+export function pictureChanges(fpA: Fingerprint, fpB: Fingerprint, segs: Segment[], opts = PICTURE, pass: PicturePass = {}) {
     if (fpA.w !== fpB.w || fpA.h !== fpB.h || fpA.rate !== fpB.rate) throw new Error('fingerprints were taken at different sizes or rates');
     const { w, h, rate } = fpB, cells = w * h;
     const frame = new Uint8Array(cells), softMask = new Uint8Array(cells);
     const runs: PictureRun[] = [];
+    const strong = new Uint8Array(cells);
+    const visible = { ...opts, luma: Math.max(opts.luma, 2), chroma: Math.max(opts.chroma, 2) };
     let run: PictureRun | null = null;
     const close = () => { if (run) { runs.push(run); run = null; } };
     for (let ib = 0; ib < fpB.frames; ib++) {
@@ -247,9 +388,33 @@ export function pictureChanges(fpA: Fingerprint, fpB: Fingerprint, segs: Segment
         const at = toA(segs, t);
         if (!at) { close(); continue; }
         const ia = Math.min(fpA.frames - 1, Math.max(0, Math.round(at.t * rate)));
+        const index = pass.aligned?.indices.get(ib);
+        const a = index == null ? fpA : pass.aligned!.fp, i = index ?? ia;
+        const soft = softCellsOf(a, i, fpB, ib, softMask);
         frame.fill(0);
-        const n = frameDiff(fpA, ia, fpB, ib, frame, opts, softCellsOf(fpA, ia, fpB, ib, softMask));
+        let n = frameDiff(a, i, fpB, ib, frame, opts, soft);
         if (n < opts.minCells) continue;
+        if (pass.band) {
+            const [lo, hi] = pass.band;
+            if (pass.layer === 'band') { frame.fill(0, 0, lo); frame.fill(0, hi); }
+            else frame.fill(0, lo, hi);
+            n = 0;
+            for (let k = 0; k < cells; k++) n += frame[k];
+        }
+        if (n < opts.minCells) continue;
+        if (pass.layer === 'local' || pass.layer === 'motion') {
+            const shifted = at.exact && Math.abs(at.t - t) > EPS;
+            if (shifted) {
+                strong.fill(0);
+                frameDiff(a, i, fpB, ib, strong, visible, soft);
+                const old = motionWindow(fpA, ia), current = motionWindow(fpB, ib);
+                let local = 0;
+                for (let k = 0; k < cells && local < opts.minCells; k++) {
+                    if (frame[k] && strong[k] && !(moving(old, k) && moving(current, k))) local++;
+                }
+                if ((local < opts.minCells) !== (pass.layer === 'motion')) continue;
+            } else if (pass.layer === 'motion') continue;
+        }
         // a new run after a gap longer than joinGap, or when the alignment segment changes kind
         if (run && (t - run.last > opts.joinGap + 1e-6 || run.approx !== !at.exact)) close();
         if (!run) run = { first: t, last: t, sum: 0, n: 0, peak: 0, approx: !at.exact, mask: new Uint8Array(cells), frames: [] };
@@ -270,14 +435,13 @@ export function pictureChanges(fpA: Fingerprint, fpB: Fingerprint, segs: Segment
 /* ------------------------------------------------------------ structure */
 
 const clean = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
-const TIME_TOL = 0.05;
 
 /**
  * Changes read from the two films' own tables. Each: { kind, what, b: [t0, t1], track, id?, before?, after? }.
  * kind: 'shots' (added / removed / replaced), 'timing' (a shot or line got longer or shorter), 'voice' (wording or
  * recording of a line), 'subtitle', 'chapter', 'text' (headlines and annotations on screen).
  */
-export function structureChanges(sA: Structure, sB: Structure, segs: Segment[]) {
+export function structureChanges(sA: Structure, sB: Structure, segs: Segment[], matches = new Map<string, boolean>()) {
     const out = [];
     const A = sA?.tracks || {}, B = sB?.tracks || {};
     const span = (t0: number, t1: number) => [+Math.max(0, t0).toFixed(3), +Math.max(t1, t0 + 0.2).toFixed(3)];
@@ -291,6 +455,7 @@ export function structureChanges(sA: Structure, sB: Structure, segs: Segment[]) 
         }
     }
     // voice lines keep their ids between versions
+    const file = (c: Clip) => (c.source || '').split(/[\\/]/).pop();
     const voiceA = new Map((A.voice || []).map((l) => [l.id, l]));
     const seenVoice = new Set();
     for (const l of B.voice || []) {
@@ -298,11 +463,18 @@ export function structureChanges(sA: Structure, sB: Structure, segs: Segment[]) 
         seenVoice.add(l.id);
         if (!o) { out.push({ kind: 'voice', what: 'Voice line added', track: 'voice', id: l.id, b: span(l.start, l.end), after: clean(l.text) }); continue; }
         const textChanged = clean(o.text) !== clean(l.text);
-        const reRecorded = (o.source || '') !== (l.source || '') || JSON.stringify(o.take || null) !== JSON.stringify(l.take || null);
+        // A generated output directory is not a recording identity. Without
+        // usable audio, retain explicit take and individual file changes.
+        const reRecorded = JSON.stringify(o.take || null) !== JSON.stringify(l.take || null) ||
+            !(matches.get(l.id) ?? (file(o) === file(l)));
         const d = (l.end - l.start) - (o.end - o.start);
         if (textChanged) out.push({ kind: 'voice', what: 'Voice text changed', track: 'voice', id: l.id, b: span(l.start, l.end), before: clean(o.text), after: clean(l.text) });
         else if (reRecorded) out.push({ kind: 'voice', what: 'Voice re-recorded', track: 'voice', id: l.id, b: span(l.start, l.end) });
-        else if (Math.abs(d) > TIME_TOL) out.push({ kind: 'timing', what: `Line ${d > 0 ? 'extended by' : 'shortened by'} ${Math.abs(d).toFixed(2)} s`, track: 'voice', id: l.id, b: span(l.start, l.end), delta: +d.toFixed(3) });
+        else if (Math.abs(d) > TIME_TOL) {
+            // If the recording matches, only the end trim needs review.
+            const start = matches.get(l.id) ? l.end - Math.max(0, d) : l.start;
+            out.push({ kind: 'timing', what: `Line ${d > 0 ? 'extended by' : 'shortened by'} ${Math.abs(d).toFixed(2)} s`, track: 'voice', id: l.id, b: span(start, l.end), delta: +d.toFixed(3) });
+        }
     }
     for (const o of A.voice || []) if (!seenVoice.has(o.id)) { const at = toB(segs, o.start); out.push({ kind: 'voice', what: 'Voice line removed', track: 'voice', id: o.id, b: span(at, at + 0.2), before: clean(o.text) }); }
     // subtitles and on-screen text are matched by wording: their ids are positions, which shift when one is inserted
@@ -316,9 +488,14 @@ export function structureChanges(sA: Structure, sB: Structure, segs: Segment[]) 
             const n = Math.max(gone.length, came.length);
             for (let k = 0; k < n; k++) {
                 const o = gone[k], c = came[k];
-                if (o && c) out.push({ kind, what: name + ' changed', track, id: c.id, b: span(c.start, c.end), before: key(o), after: key(c) });
-                else if (c) out.push({ kind, what: name + ' added', track, id: c.id, b: span(c.start, c.end), after: key(c) });
-                else { const at = toB(segs, o.start); out.push({ kind, what: name + ' removed', track, id: o.id, b: span(at, at + 0.2), before: key(o) }); }
+                // A chapter's end defines navigation, not the duration of a
+                // name edit. Keep its marker at the chapter start so it cannot
+                // connect every independent change inside the chapter.
+                if (c) {
+                    const b = span(c.start, kind === 'chapter' ? c.start : c.end);
+                    if (o) out.push({ kind, what: name + ' changed', track, id: c.id, b, before: key(o), after: key(c) });
+                    else out.push({ kind, what: name + ' added', track, id: c.id, b, after: key(c) });
+                } else { const at = toB(segs, o.start); out.push({ kind, what: name + ' removed', track, id: o.id, b: span(at, at + 0.2), before: key(o) }); }
             }
             i = toI + 1; j = toJ + 1;
         };

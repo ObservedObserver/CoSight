@@ -12,6 +12,14 @@ The review page saves notes with their positions and proposed edits. The agent e
 
 CoSight compares shot timing, chapters, subtitles, narration and rendered frames. It aligns shots by ID where possible, so moving an unchanged shot need not flag every frame that follows. The default scan samples five frames per second and can miss a brief flash. Image and video regions use a wider tolerance for decoding noise. For a precise check, inspect the relevant frame with `vk stills`.
 
+The comparison panel opens on local edits when available. Switch layers to inspect motion in shifted shots, recurring quiet mix changes under matching narration, or a persistent strip such as a resized chapter bar. Each layer has its own timeline and note matches. These classifications are estimates. Check the other layers when reviewing animation or music. `vk diff --json` returns local edits in `hunks` and the other groups in `layers`.
+
+When both mixes are available, CoSight compares matching lines at their own start times. A different waveform can reveal a new take even when the words and filename are unchanged. A mix includes music and effects, so this inference can be inconclusive. Without audio evidence, CoSight uses take metadata and the source filename. Moving a file to a new directory alone does not identify a new recording.
+
+A chapter name change marks the start of that chapter. The full chapter duration remains available for navigation. When a small change in a pause shifts a cut, the start of a matching voice line helps align the shot.
+
+Comparison cache version 4 replaces older results on the next comparison. Existing checkpoint and frame fingerprints remain usable. Run `vk diff --round N --force` to retry a failed comparison after fixing its cause.
+
 ## Segment reuse and export snapshots
 
 CoSight records which functions each segment runs. Editing a function body can leave segments that never called it in the cache. Shared constants, styles or cuts can invalidate the entire film. Preroll may also bring a change into a neighboring segment. Resolve page errors before relying on cached results.
