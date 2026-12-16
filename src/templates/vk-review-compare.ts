@@ -59,6 +59,9 @@ const css = `
 .cmp-item p { margin: 3px 0 0; color: var(--dim); }
 .cmp-item p s { color: var(--dim2); }
 .cmp-item p.for { color: var(--text); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.cmp-layers { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; }
+.cmp-layers button { font-size: 11.5px; padding: 3px 7px; }
+.cmp-layers button[aria-pressed="true"] { color: var(--accent-l); border-color: var(--accent); }
 .cmp-files { padding: 7px 10px 9px; border-top: 1px solid var(--line); color: var(--dim2); font: 11px/1.6 var(--mono); overflow-wrap: anywhere; }
 .prev-row .cmp-watch { margin-left: 6px; padding: 0 8px; font-size: 11.5px; }
 .prev-row .cmp-silent { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); font-weight: 500; font-size: 11px; border-radius: 4px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; }
@@ -98,7 +101,11 @@ export function mountCompare(api: CompareApi) {
     let selected: Row | null = null;         // the change point N / L act on
     let old: HTMLIFrameElement | null = null, oldD: Director | null = null, oldLast = -1, oldBusy: Promise<void> | null = null;   // the other version's iframe and director
     let geometry: Geometry | null = null, pollTimer = 0, audioIsOld = false;
-    const hunks = () => diff?.hunks || [];
+    let layer = 'local';
+    const active = () => layer === 'local' ? diff : diff?.layers?.[layer];
+    const hunks = () => active()?.hunks || [];
+    const available = () => ['local', 'motion', 'background', 'band'].filter(key =>
+        key === 'local' ? diff?.hunks.length : diff?.layers?.[key]?.hunks.length);
     const prevName = () => 'R' + (state?.pair?.round ?? api.round() - 1);
     const thisName = () => (api.round() === api.currentRound() ? msg('compare.now') : 'R' + api.round());
 
@@ -115,6 +122,9 @@ export function mountCompare(api: CompareApi) {
         // nothing computed yet: start it once, for the round being reviewed
         if (state.status === 'none' && !start) return load(true);
         diff = state.status === 'ready' ? state.diff ?? null : null;
+        layer = available()[0] ?? 'local';
+        selected = null;
+        lastRowKey = '';
         if (state.status === 'building') pollTimer = window.setTimeout(() => load(), 1500);
         renderToggle(); renderPanel(); decoratePrevious(); publishLane(); api.drawTrack();
         if (on && !diff) setOn(false);
@@ -400,6 +410,26 @@ export function mountCompare(api: CompareApi) {
         $('cmp-title').textContent = prevName() + ' → ' + thisName() + msg('compare.changes');
         $('cmp-count').textContent = msg('compare.count', list.length) + (outside.length && inside.length ? ' · ' + outside.length + msg('compare.outside') : '');
         const nodes = [];
+        if (diff.layers && Object.keys(diff.layers).length) {
+            const tabs = el('div', 'cmp-layers');
+            for (const key of available()) {
+                const count = key === 'local' ? diff.hunks.length : diff.layers[key].hunks.length;
+                const button = el('button', null, msg('compare.layer.' + key) + ' · ' + count);
+                button.type = 'button';
+                button.dataset.layer = key;
+                button.setAttribute('aria-pressed', String(key === layer));
+                button.onclick = () => {
+                    if (key === layer) return;
+                    layer = key;
+                    selected = current() || hunks()[0];
+                    setLoop(false);
+                    renderToggle(); renderPanel(); decoratePrevious(); publishLane(); drawRegions(); api.drawTrack();
+                    panel.scrollTop = 0;
+                };
+                tabs.append(button);
+            }
+            nodes.push(tabs);
+        }
         if (inside.length) { if (outside.length) nodes.push(el('div', 'cmp-group', msg('compare.inside'))); nodes.push(...inside.map(item)); }
         if (outside.length) { if (inside.length) nodes.push(el('div', 'cmp-group', msg('compare.unrelated'))); nodes.push(...outside.map(item)); }
         const f = diff.files || {}, files = [...(f.changed || []).map(x => msg('file.changed') + x), ...(f.added || []).map(x => msg('file.added') + x), ...(f.removed || []).map(x => msg('file.removed') + x)];
@@ -417,7 +447,7 @@ export function mountCompare(api: CompareApi) {
     function decoratePrevious() {
         for (const rowEl of document.querySelectorAll<HTMLElement>('#prev-list .prev-row')) {
             rowEl.querySelector('.cmp-watch')?.remove(); rowEl.querySelector('.cmp-silent')?.remove();
-            const check = diff?.checks?.[rowEl.dataset.note ?? ''];
+            const check = active()?.checks?.[rowEl.dataset.note ?? ''];
             if (!check || check.status === 'declined') continue;   // nothing was promised there
             const anchor = rowEl.querySelector('b');
             if (check.changed) {
@@ -425,7 +455,7 @@ export function mountCompare(api: CompareApi) {
                 b.title = msg('compare.loopBoth', prevName());
                 b.onclick = () => watch(hunks().find(h => h.id === check.hunks[0]));
                 anchor?.after(b);
-            } else if (check.status === 'done') {
+            } else if (layer === 'local' && check.status === 'done') {
                 const m = el('span', 'cmp-silent', msg('compare.silent'));
                 m.title = msg('compare.unmodified', prevName());
                 anchor?.after(m);
@@ -448,7 +478,7 @@ export function mountCompare(api: CompareApi) {
     // the timeline drawer: one lane on top, a clip per change point
     const laneBefore = api.extraTimeline.actions;
     function publishLane() {
-        const mine = hunks().length ? [{ id: 'diff', label: prevName() + ' → ' + thisName(), kind: 'diff', clips: hunks().map(h => {
+        const mine = hunks().length ? [{ id: 'diff', label: prevName() + ' → ' + thisName() + (layer === 'local' ? '' : ' · ' + msg('compare.layer.' + layer)), kind: 'diff', clips: hunks().map(h => {
             const d = describe(h);
             return { id: h.id, label: d.kinds, text: d.text, start: h.b[0], end: Math.max(h.b[1], h.b[0] + 0.2), kind: 'diff', hunk: h.id, context: (h.inScope ? msg('compare.linked') : msg('compare.unrelated')) + (h.targets?.shots?.length ? msg('compare.shots') + h.targets.shots.slice(0, 3).join(', ') : '') };
         }) }] : [];

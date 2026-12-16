@@ -49,6 +49,8 @@ export default async function diff(args: CliArgs) {
     if (result.identical) return console.log(`diff ${head}: files are identical`);
     const f = result.files, nFiles = f.changed.length + f.added.length + f.removed.length;
     console.log(`diff ${head}: changes: ${result.hunks.length} · files affected: ${nFiles}` + (result.durations && Math.abs(result.durations.a - result.durations.b) > 0.05 ? ` · Duration ${tc(result.durations.a)} → ${tc(result.durations.b)}` : ''));
+    const layers = Object.entries(result.layers);
+    if (layers.length) console.log('Additional comparisons (review panel or --json): ' + layers.map(([key, layer]) => key + ' ' + layer.hunks.length).join(' · '));
     if (result.structured && !(result.structured.a && result.structured.b)) console.log(`  (No shot list: ${result.structured.reason || 'No readable shot list for this cut'}. Compared frames at matching times only.)`);
     const noteLabel = (id: string) => { const n = notes.find((x) => x.id === id); return n ? `${id.slice(0, 6)} (${STATUSES[n.resolution?.status || 'open']})` : id.slice(0, 6); };
     for (const h of result.hunks) {

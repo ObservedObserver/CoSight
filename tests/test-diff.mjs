@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import {
-    alignShots, buildHunks, checkNotes, pictureChanges, regions, structureChanges, toA, toAOrNear, toB,
+    alignShots, buildHunks, checkNotes, filmDuration, persistentBand, pictureChanges, regions, structureChanges, toA, toAOrNear, toB,
 } from '../scripts/lib/diff.mjs';
 import { computeDiff, diffStatus, withNotes } from '../scripts/lib/diff-job.mjs';
 import { frameBytes } from '../scripts/lib/fingerprint.mjs';
@@ -46,6 +46,22 @@ function alignment() {
     segments('inserted shot', add, [front, seg('added', null, [2, 4]), seg('same', [2, 6], [4, 8])]);
     segments('deleted shot', del, [front, seg('removed', [2, 4], null), seg('same', [4, 8], [2, 6])]);
     segments('replaced shot', swap, [seg('retimed', [0, 2], [0, 3]), seg('replaced', [2, 4], [3, 5]), seg('same', [4, 6], [5, 7])]);
+    const shifted = [abc[0], shot('b', 2, 6.022), shot('c', 6.022, 8)];
+    segments('a slight change in the pause stays at the edit and the remainder is a translation',
+        align(abc, shifted), [front, seg('retimed', [2, 4.022], [2, 6.022]), seg('same', [4.022, 6], [6.022, 8])]);
+    const pause = [shot('a', 0, 2.94), shot('b', 2.94, 5), shot('c', 5, 8)];
+    const line = start => [{ id: 'b', start, end: start + 1, text: 'shared line' }];
+    const aligned = (start, text = 'shared line') => alignShots(abc, pause, 6, 8,
+        { voice: { a: line(2.5), b: [{ ...line(start)[0], text }] } });
+    segments('unchanged narration confirms the leading cut moved within the pause', aligned(3.5), [
+        seg('retimed', [0, 2], [0, 3]), seg('same', [2, 4], [3, 5]), seg('retimed', [4, 6], [5, 8]),
+    ]);
+    ok('unchanged narration can also identify drift at the trailing cut', near(toA(aligned(3.44), 4).t, 3.06));
+    equal('a real rewrite does not inherit a neighbouring clock', aligned(3.5, 'edited')[1].kind, 'retimed');
+    const opposite = [shot('a', 0, 1.975), shot('b', 1.975, 4), abc[2]];
+    equal('opposite cut adjustments cannot produce a zero-second timing edit', align(abc, opposite).map(s => s.kind), ['same']);
+    equal('sample rounding creates no removed tail, a real tail is kept',
+        [5.99, 6.33].map(duration => filmDuration({ duration: 6.4 }, { duration, tracks: { shots: abc } })), [6, 6.33]);
     const both = seg('same', [0, 6], [0, 6]);
     segments('no shot lists, equal durations', straight(6), [both]);
     segments('no shot lists, longer B', alignShots([], [], 6, 8), [both, seg('added', null, [6, 8])]);
@@ -123,6 +139,33 @@ function picture() {
     equal('insertion moves animated shots without reporting picture changes',
         pictureChanges(before, after, align(abc, inserted)), []);
 
+    // An always-visible progress strip must not absorb a genuine edit in a shifted shot.
+    const old = fingerprint(50), revised = fingerprint(55);
+    revised.structure = { tracks: { chapters: [{ start: 0 }, { start: 6 }] } };
+    const shifted = alignShots([shot('a', 0, 2), shot('b', 2, 10)], [shot('a', 0, 3), shot('b', 3, 11)], 10, 11);
+    for (let i = 0; i < 55; i++) paint(revised, i, [12, 102, 150, 2], 180);
+    for (let i = 27; i < 33; i++) paint(revised, i, rect, 150);
+    const band = persistentBand(old, revised, shifted);
+    const layer = name => pictureChanges(old, revised, shifted, undefined, { layer: name, band });
+    equal('persistent band is separate from a static edit on the shifted tail', layer('local').map(p => p.b), [[5.4, 6.6]]);
+    ok('the changed band is still reviewable', layer('band').every(p => p.regions[0].y > 0.9) && layer('band').length > 0);
+    for (let i = 0; i < 50; i++) {
+        paint(old, i, [85, 50, 8, 8], i % 2 ? 155 : 130);
+        paint(revised, i + 5, [85, 50, 8, 8], i % 2 ? 130 : 155);
+    }
+    equal('shifted motion stays accessible without bridging the local edit', [
+        layer('local').filter(p => !p.approx).map(p => p.b), layer('motion').length > 0], [[[5.4, 6.6]], true]);
+    const fractional = alignShots([shot('a', 0, 2), shot('b', 2, 6)], [shot('a', 0, 2.095), shot('b', 2.095, 6.095)], 6, 6.095);
+    const exact = fingerprint(1), shiftedFrame = fingerprint(30), cached = fingerprint(30);
+    paint(shiftedFrame, 15, rect, 180);
+    paint(exact, 0, rect, 180);
+    const verify = () => pictureChanges(cached, shiftedFrame, fractional, undefined,
+        { layer: 'local', aligned: { fp: exact, indices: new Map([[15, 0]]) } });
+    equal('sub-sample verification removes a rounding hit', verify(), []);
+    paint(shiftedFrame, 15, [15, 80, 6, 4], 180);
+    equal('a real edit survives fractional alignment and the regular fingerprint stays intact',
+        [verify().map(p => p.b), cached.data.every(v => v === 128)], [[[3, 3.2]], true]);
+
     const mask = new Uint8Array(w * h);
     // Three cells in the first island, one in the middle, two far away.
     for (const [x, y] of [[3, 5], [5, 5], [7, 6], [13, 6], [60, 80], [61, 80]]) mask[y * w + x] = 1;
@@ -152,6 +195,16 @@ function structure() {
         ['voice', 'w', 'Voice text changed', [0, 0.5], 'red', 'blue'], ['voice', 'r', 'Voice re-recorded', [1, 1.5], null, null],
         ['voice', 'd', 'Voice line removed', [2, 2.2], 'gone', null], ['voice', 'n', 'Voice line added', [3, 3.5], null, 'new'],
     ]);
+    const tracks = (dir, take = 'narrator') => ({ tracks: { voice: ['a','b','c'].map((id, i) =>
+        ({ ...line(id, id, i, dir + '/' + id + '.wav'), take: id === 'c' ? take : 'narrator' })) } });
+    equal('moving a whole voice directory is not a retake', structureChanges(tracks('v1'), tracks('v2'), straight(4)), []);
+    equal('same words with new waveform or explicit new take remain edits',
+        structureChanges(tracks('v1'), tracks('v2', 'new'), straight(4), new Map([['a', true], ['b', false]])).map(d => [d.id, d.what]),
+        [['b', 'Voice re-recorded'], ['c', 'Voice re-recorded']]);
+    const extended = tracks('v1');
+    extended.tracks.voice[0].end += 0.115;
+    equal('a verified shared recording only marks its changed tail',
+        structureChanges(tracks('v1'), extended, straight(4), new Map([['a', true]])).map(d => d.b), [[0.5, 0.7]]);
     const sub = (id, label, start) => ({ id, label, start, end: start + 0.8 });
     const oldSubs = [sub('sub-1', 'first', 0), sub('sub-2', 'last', 4)];
     const newSubs = [oldSubs[0], sub('sub-2', 'middle', 2), sub('sub-3', 'last', 4)];
@@ -161,6 +214,11 @@ function structure() {
     const ch = { id: 'ch1', start: 0, end: 6, label: 'opening' };
     const chapters = structureChanges({ tracks: { chapters: [ch] } }, { tracks: { chapters: [{ ...ch, label: 'intro' }] } }, straight(6));
     equal('chapter rename carries both labels', chapters.map(d => [d.kind, d.id, d.before, d.after]), [['chapter', 'ch1', 'opening', 'intro']]);
+    equal('a chapter title does not cover or join unrelated edits', buildHunks({
+        structure: chapters, picture: [{ b: [2, 3], regions: [], score: 1, peak: 1 }, { b: [5, 6], regions: [], score: 1, peak: 1 }],
+        segs: straight(6), sB: { tracks: { shots: abc } },
+    }).map(h => h.b), [[0, 0.2], [2, 3], [5, 6]]);
+    equal('a new chapter is marked at its start', structureChanges({ tracks: {} }, { tracks: { chapters: [ch] } }, straight(6))[0].b, [0, 0.2]);
     const timing = structureChanges({ tracks: { shots: abc } }, { tracks: { shots: longer } }, align(abc, longer));
     equal('longer shot reports one timing delta on both clocks', timing.map(d => [d.kind, d.track, d.id, d.a, d.b, d.delta]),
         [['timing', 'shots', 'b', [2, 4], [2, 6], 2]]);
@@ -197,6 +255,10 @@ function notes() {
         ['/__vk/tree/cp-000000000001/', '/.video-kit/checkpoints/media/mix%20%231.wav', '/__vk/tree/cp-000000000002/',
             null, result.checks, result.hunks, false, true, false]);
 
+    const layered = withNotes({}, { ...stored, layers: { band: [{ id: 'band-h1', b: [0, 12] }] } }, notes);
+    equal('a persistent overlay cannot make every answered note look fixed',
+        [layered.checks.silent.changed, layered.layers.band.checks.silent.hunks], [false, ['band-h1']]);
+
     // Regression: widening the search interval while iterating pulls in every following contiguous shot.
     const scoped = checkNotes([{ id: 'later', b: [5, 5.4] }],
         [{ id: 'first', t: 1, resolution: { status: 'done' } }], straight(6), { tracks: { shots: abc } });
@@ -219,6 +281,12 @@ async function cacheWithAudio() {
         }
         const side = round => checkpointOf(root, '', round);
         await computeDiff(cfg, side(1), side(2));
+        const dir = path.join(root, '.video-kit/diffs');
+        const file = path.join(dir, fs.readdirSync(dir)[0]);
+        fs.writeFileSync(file, JSON.stringify({ version: 3, hunks: [{ b: [0, 600] }] }));
+        equal('review endpoint ignores the previous whole-film cache', diffStatus(cfg, '', 2).status, 'none');
+        equal('CLI rebuilds an obsolete cache without --force', (await computeDiff(cfg, side(1), side(2))).hunks, []);
+        equal('review endpoint sees the rebuilt cache', diffStatus(cfg, '', 2).status, 'ready');
         // Inspect R2 → R3 without starting a scan. A correct cache cannot declare these mixes identical.
         const status = diffStatus(cfg, '', 3);
         ok('remix-only round does not reuse an identical result', status.status === 'none' ||
@@ -276,7 +344,7 @@ function copyFixture(root, modules) {
 }
 function prepareFilm(root, kind) {
     const film = path.join(root, 'src/film.tsx');
-    if (kind === 'timing' || kind === 'word') {
+    if (kind === 'timing' || kind === 'word' || kind === 'chapter') {
         // Keep Film's component array and selector. Export metadata derived from the same
         // cuts and duration main.tsx puts on __director; the probe accepts both versions.
         fs.appendFileSync(film, `
@@ -285,6 +353,13 @@ const reviewShots = SHOTS.map((C, i) => ({
 }));
 export { reviewShots as SHOTS };
 `);
+    }
+    if (kind === 'chapter') {
+        // A narrow, always visible label changes in every shot. No retiming.
+        fs.writeFileSync(path.join(root, 'src/chapters.tsx'), `export const CHAPTERS = [{at:0,name:'Start'},{at:3,name:'Old'}];`);
+        replace(film, "import React from 'react';", "import React from 'react';\nimport { CHAPTERS } from './chapters';");
+        replace(film, 'label={words[i]} />', `label={words[i]} />
+            <div style={{position:'absolute', bottom:8, left:420, background:'black', font:'14px sans-serif'}}>{CHAPTERS[1].name}</div>`);
     }
     if (kind === 'word') {
         // The fixture draws one label per shot. Source C's existing label from a real
@@ -296,6 +371,10 @@ export { reviewShots as SHOTS };
     }
 }
 function editFilm(root, kind) {
+    if (kind === 'chapter') {
+        replace(path.join(root, 'src/chapters.tsx'), "name:'Old'", "name:'New'");
+        replace(path.join(root, 'src/shots_cd.tsx'), "background: '#663333'", "background: '#884444'");
+    }
     if (kind === 'colour') replace(path.join(root, 'src/shots_ab.tsx'), '#00aa00', '#aa0000');
     if (kind === 'word') replace(path.join(root, 'src/subs.json'), '"shot c"', '"scene c"');
     // D is the last shot; increasing TOTAL extends what is rendered as well as D's exported end.
@@ -305,7 +384,11 @@ function checkEdit(kind, diff) {
     const [hunk] = diff.hunks;
     const details = JSON.stringify({ structured: diff.structured, hunks: diff.hunks, files: diff.files });
     ok(kind + ': diff reports no page errors', diff.errors?.length === 0, JSON.stringify(diff.errors));
-    if (kind === 'colour') {
+    if (kind === 'chapter') {
+        equal('cold scan separates the chapter marker from the later picture edit',
+            diff.hunks.map(h => [h.kinds, h.b]), [[['chapter'], [3, 3.2]], [['picture'], [9, 12]]]);
+        equal('a narrow persistent label has its own timeline', diff.layers?.band?.hunks.map(h => h.b), [[0, 12]]);
+    } else if (kind === 'colour') {
         ok('changing B’s background affects only 3–6 s and most of the frame', diff.hunks.length === 1 &&
             spanNear(hunk.b, [3, 6], 1 / rate) && isDeepStrictEqual(hunk.kinds, ['picture']) &&
             hunk.peak > 0.9 && hunk.regions.some(r => r.w * r.h > 0.9), details);
@@ -376,6 +459,11 @@ export default defineConfig`);
             return;
         }
         checkEdit(kind, diff);
+        if (kind === 'chapter') {
+            const warm = JSON.parse((await vk(['diff', '--json', '--force'])).stdout);
+            equal('fresh and cached fingerprints produce the same local changes', warm.hunks, diff.hunks);
+            equal('fresh and cached fingerprints classify the same overlay', warm.layers, diff.layers);
+        }
         // JSON mode suppresses scan logging even on a miss. Use the normal CLI for this assertion
         // and an empty browser directory, so starting another scan cannot silently pass.
         const dir = path.join(state, 'diffs');
@@ -397,7 +485,7 @@ for (const suite of [alignment, picture, structure, notes, cacheWithAudio]) {
     try { await suite(); } catch (e) { ok(suite.name, false, e.stack); }
 }
 if (process.argv.includes('--browser')) {
-    for (const kind of ['colour', 'word', 'timing', 'identical']) {
+    for (const kind of ['chapter', 'colour', 'word', 'timing', 'identical']) {
         try { await browserPair(kind); } catch (e) { ok('review rounds: ' + kind, false, e.stack); }
     }
 }
