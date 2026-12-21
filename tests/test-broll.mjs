@@ -97,8 +97,8 @@ try {
     assert.equal(anchorLine({ ctx: { shot: { id: 'desk' }, voice: ctx.voice, target: { kind: 'voice', id: 'desk' } } }), 'Target: Voice desk · Shot desk');
     console.log('ok  legacy hashes, distinct targets, note lookup, same-id anchors and vk notes');
 
-    function live(clips) {
-        const timeline = assembleTimeline(details(clips), [], clock);
+    function live(clips, timebase = clock) {
+        const timeline = assembleTimeline(details(clips), [], timebase);
         addLineHints(timeline, dir);
         return timeline;
     }
@@ -130,4 +130,49 @@ try {
     const { checks } = checkNotes([{ id: 'tail', b: [35, 36] }], [{ ...note, to: 6 }], alignShots([], [], 40, 40), structure);
     assert.deepEqual(checks[note.id].hunks, ['tail']);
     console.log('ok  tagged note maps back to the legacy shot in diff');
+
+    const mainDesk = { id: 'desk', start: 0, end: 30 };
+    const insert = { ...desk, start: 60, end: 90 };
+    const cut = [mainDesk, { id: 'middle', start: 30, end: 60 }, insert];
+    const marked = { ...plain, id: 'insert', t: 60, to: 90, ctx: { target } };
+    const straight = alignShots([], [], 90, 90);
+    const changes = [{ id: 'unrelated', b: [40, 41] }, { id: 'tail', b: [85, 86] }];
+    const legacy = cut.map(({ id, start, end }) => ({ id, start, end }));
+    const annotated = legacy.map((c, i) => c.id === 'desk' ? { ...c, trackId: i ? 'broll' : 'shots' } : c);
+    for (const shots of [legacy, annotated]) {
+        const result = checkNotes(changes, [marked], straight, { tracks: { shots } });
+        assert.deepEqual(result.checks.insert.hunks, ['tail']);
+        assert.equal(result.hunks[0].inScope, false);
+    }
+    // A timing proposal can extend right into the other shot. Only the track distinguishes them.
+    const overlapping = [{ ...annotated[0], end: 75 }, annotated[2]];
+    const partial = { ...marked, t: 65, to: 70 };
+    const check = checkNotes(changes, [partial], straight, { tracks: { shots: overlapping } });
+    assert.deepEqual(check.checks.insert.hunks, ['tail']);
+    const ambiguousOld = overlapping.map(({ trackId, ...c }) => c);
+    assert.deepEqual(checkNotes(changes, [partial], straight, { tracks: { shots: ambiguousOld } }).checks.insert.hunks, []);
+    const custom = { tracks: { camera: overlapping } };
+    assert.deepEqual(checkNotes(changes, [partial], straight, custom).checks.insert.hunks, ['tail']);
+    const kindOnly = { ...marked, to: 65, ctx: { target: { kind: 'shot', id: 'desk' } } };
+    assert.deepEqual(checkNotes(changes, [kindOnly], straight, { tracks: { shots: annotated } }).checks.insert.hunks, ['tail']);
+    const short = [{ id: 'desk', start: 0, end: 10, trackId: 'shots' }, { id: 'desk', start: 4, end: 8, trackId: 'broll' }];
+    const nearby = [{ id: 'before', b: [1, 2] }, { id: 'inside', b: [7, 8] }];
+    const point = { id: 'pt', t: 3.984, ctx: { shot } };
+    const close = checkNotes(nearby, [point, { ...marked, t: 4, to: 5 }], straight, { tracks: { shots: short } });
+    assert.deepEqual(close.checks.pt.hunks, ['inside']);
+    assert.deepEqual(close.checks.insert.hunks, ['inside']);
+    console.log('ok  duplicate shot IDs cannot widen a note to an unrelated edit in new or cached diffs');
+
+    const lookup = (clips, n) => JSON.parse(formatTimelineNote(live(clips, { ...clock, totalFrames: clips.at(-1).end * 30 }), n, true));
+    assert.equal(lookup(cut, marked).current.ref, 'broll/desk');
+    const survivor = lookup([mainDesk], marked);
+    assert.equal(survivor.current, null);
+    assert.equal(survivor.status, 'ambiguous');
+    assert.deepEqual(survivor.candidates, ['shots/desk']);
+    assert.doesNotMatch(formatTimelineNote(live([mainDesk]), marked), /→/);
+    const oldPoint = { ...marked, to: undefined, ctx: { shot: { id: 'desk' } } };
+    assert.equal(lookup(cut, oldPoint).current.ref, 'broll/desk');
+    assert.equal(lookup(cut, kindOnly).current.ref, 'broll/desk');
+    assert.equal(lookup([mainDesk], oldPoint).current, null);
+    console.log('ok  old notes use the marked time when a shot ID alone cannot establish a move');
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }

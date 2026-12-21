@@ -133,26 +133,42 @@ export function formatTimeline(timeline: ResolvedTimeline, args: CliArgs) {
 // Resolve the saved identity first. Only shots can change tracks by gaining or losing a label.
 export function formatTimelineNote(timeline: ResolvedTimeline, note: ReviewNote, json = false) {
     const { ctx, edit } = note;
-    const target: NonNullable<ReviewNote['ctx']>['target'] = noteClipTarget(note) ?? (ctx?.shot ? { ...ctx.shot, kind: 'shot', track: 'shots' }
+    const explicit = noteClipTarget(note);
+    const target: NonNullable<ReviewNote['ctx']>['target'] = explicit ?? (ctx?.shot ? { ...ctx.shot, kind: 'shot', track: 'shots' }
         : ctx?.voice ? { ...ctx.voice, kind: 'voice', track: 'voice' } : undefined);
     const ref = target?.ref || (target?.track && target.id ? target.track + '/' + target.id : undefined);
-    let current = ref ? findClip(timeline, ref) : undefined;
+    // A legacy playhead note has no saved track. Its inferred shots/ address
+    // must not win over another shot that was under the playhead.
+    const inferred = target?.kind === 'shot' && !target.ref && !explicit?.track;
+    let current = ref && !inferred ? findClip(timeline, ref) : undefined;
     const shot = target?.kind === 'shot' || target?.track === 'shots' || target?.track === 'broll'
         || (!target?.kind && edit?.type === 'timing' && !timeline.tracks.some(tr => tr.id === edit.track) && !['chapters', 'subs', 'headlines', 'annotations'].includes(edit.track));
     let status = current ? 'found' : ref ? 'missing' : 'unanchored';
-    const candidates = !current && shot && target?.id
-        ? timeline.alignment.flatMap(s => s.id === target.id && s.clipRef ? [s.clipRef] : []) : [];
-    if (candidates.length === 1) {
-        current = findClip(timeline, candidates[0]);
-        if (current) status = 'moved';
-    } else if (candidates.length > 1) status = 'ambiguous';
+    const candidates: string[] = [];
+    if (!current && shot && target?.id && target.idScope !== 'track') {
+        // A lone survivor of two same-ID shots can look just like a relabel.
+        // For old notes, require timing evidence before following a different address.
+        const frameTime = note.t < timeline.duration ? frameAt(note.t, timeline.timebase) / timeline.timebase.outputFps : note.t;
+        const matches = timeline.alignment.filter(s => s.id === target.id && s.clipRef);
+        const local = matches.filter(s => note.to == null
+            ? s.start <= frameTime && frameTime < s.end
+            : s.start < note.to && note.t < s.end);
+        if (local.length === 1 && (inferred || matches.length === 1)) {
+            current = findClip(timeline, local[0].clipRef!);
+            if (current) status = !ref || current.ref === ref ? 'found' : 'moved';
+        } else if (matches.length) {
+            status = 'ambiguous';
+            candidates.push(...matches.map(s => s.clipRef!));
+        }
+    }
     const changed = (from: number | undefined, now: number) => from != null && Math.abs(from - now) > 1 / timeline.timebase.outputFps + 1e-9;
     const stale = current && edit?.type === 'timing' && (changed(edit.start?.from, current.start) || changed(edit.end?.from, current.end));
-    if (json) return JSON.stringify({ note, status, current: current ?? null, ...(candidates.length > 1 && { candidates }), ...(stale && { stale }) }, null, 2);
+    if (json) return JSON.stringify({ note, status, current: current ?? null, ...(candidates.length && { candidates }), ...(stale && { stale }) }, null, 2);
     const lines = [`#${note.id} · R${note.round} · ${tc(note.t)}${note.to ? '–' + tc(note.to) : ''}  ${note.text}`];
     const creation = [anchorLine(note), editLine(note)].filter(Boolean);
     if (creation.length) lines.push('At creation:', ...creation.map(line => '  ' + line));
-    if (candidates.length > 1) lines.push(`Current: ${ref} not found. Multiple shots share this id: ${candidates.join(', ')}`);
+    if (candidates.length > 1) lines.push(`Current: Multiple shots share this id: ${candidates.join(', ')}. Check the original picture.`);
+    else if (candidates.length) lines.push(`Current: Cannot confirm that ${candidates[0]} is the original shot. Check the original time and picture.`);
     else if (!current) lines.push(ref ? `Current: ${ref} not found` : 'No clip target recorded.');
     else {
         const { start, end, implementation, decl } = current;

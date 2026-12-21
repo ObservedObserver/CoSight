@@ -173,8 +173,8 @@ function cleanAnchor(n: DraftNote) {
     }
     if (n.ctx != null) {
         if (typeof n.ctx !== 'object' || Array.isArray(n.ctx)) throw new Error(msg('notes.ctx'));
-        const ctx = { chapter: short(n.ctx.chapter, 80), sub: short(n.ctx.sub, 200), shot: pick(n.ctx.shot, ['id', 'label', 'source', 'ref', 'role']),
-            voice: pick(n.ctx.voice, ['id', 'text', 'source']), target: pick(n.ctx.target, ['track', 'kind', 'id', 'label', 'source', 'ref', 'role']) };
+        const ctx = { chapter: short(n.ctx.chapter, 80), sub: short(n.ctx.sub, 200), shot: pick(n.ctx.shot, ['id', 'label', 'source', 'ref', 'role', 'idScope']),
+            voice: pick(n.ctx.voice, ['id', 'text', 'source']), target: pick(n.ctx.target, ['track', 'kind', 'id', 'label', 'source', 'ref', 'role', 'idScope']) };
         for (const k of Object.keys(ctx) as (keyof typeof ctx)[]) if (ctx[k] === undefined) delete ctx[k];
         if (Object.keys(ctx).length) out.ctx = ctx;
     }

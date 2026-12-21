@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { createServer } from 'vite';
 import videoKit from '../vite-plugin.mjs';
 import { deps, launch } from '../scripts/lib/core.mjs';
+import { readStructure } from '../scripts/lib/fingerprint.mjs';
 import { readNotes } from '../scripts/lib/review-notes.mjs';
 import { readLanes } from './accept-autowire.mjs';
 
@@ -24,7 +25,7 @@ try {
         import { DeskBroll } from './scenes/c1_desk';
         const end = window.revision === 'changed' ? 7 : 8;
         export const SHOTS = [
-            { id: 'intro', from: 0, to: 4 },
+            { id: window.revision === 'duplicate' ? 'desk' : 'intro', from: 0, to: 4 },
             { id: 'desk', from: 4, to: end, C: DeskBroll, track: window.revision === 'main' ? undefined : 'broll' },
             ...Array.from({ length: 28 }, (_, i) => ({ id: 'view-' + i, from: 8+i, to: 9+i, track: 'broll' })),
             { id: 'last', from: 36, to: 40 },
@@ -168,6 +169,29 @@ try {
     assert.deepEqual([Math.round(range.t * 30), Math.round(range.to * 30)], [120, 150]);
     assert.equal(range.ctx.shot.ref, 'broll/desk');
     console.log('ok  point and range notes, jump and CLI agree on the first B-roll frame');
+
+    revision = 'duplicate';
+    await page.goto(url + '/__vk/review?fps=30&lang=en');
+    await lane.waitFor();
+    await page.locator('#round-info').filter({ hasText: 'Notes are saved in the project' }).waitFor({ state: 'attached' });
+    await input.fill('track:broll desk');
+    await hits.click();
+    await page.click('#note-on-clip');
+    await page.fill('#text', 'Only the desk insert');
+    await page.keyboard.press('Enter');
+    await page.locator('.note').filter({ hasText: 'Only the desk insert' }).waitFor();
+    const scoped = readNotes(root).find(n => n.text === 'Only the desk insert');
+    assert.equal(scoped.ctx.target.idScope, 'track');
+    assert.equal(scoped.ctx.shot.idScope, 'track');
+    const structure = await readStructure(browser, { dir: root, url, query: {}, fps: 30 });
+    assert.deepEqual(structure.tracks.shots.slice(0, 2).map(c => [c.id, c.trackId]), [['desk', 'shots'], ['desk', 'broll']]);
+    // A surviving main shot with the same ID now occupies the original insert's time.
+    revision = 'main';
+    const missing = JSON.parse(await vk('timeline', '--note', scoped.id, '--json'));
+    assert.equal(missing.status, 'missing');
+    assert.equal(missing.current, null);
+    revision = 'tagged';
+    console.log('ok  shot IDs shared at note creation stay scoped to their original track');
     assert.deepEqual(errors, []);
     await browser.close(); browser = null;
 

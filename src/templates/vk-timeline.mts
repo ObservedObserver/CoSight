@@ -42,6 +42,21 @@ export function parseClipRef(ref: string) {
     return { trackId: parts[0], clipId: parts[1] };
 }
 
+/** IDs shared by multiple shots need a track to identify them, even after one is deleted. */
+export function repeatedIds(clips: readonly { id: string }[]) {
+    const seen = new Set<string>(), repeated = new Set<string>();
+    for (const c of clips) {
+        const id = String(c.id);
+        if (seen.has(id)) repeated.add(id);
+        seen.add(id);
+    }
+    return repeated;
+}
+
+export function shotTrackId(main: string, tag: string | undefined, reserved: ReadonlySet<string>) {
+    return tag && tag !== 'main' && !reserved.has(tag) ? tag : main;
+}
+
 // Imported proposals can name a clip without the inspector's explicit anchor.
 export function noteClipTarget({ ctx, edit }: Anchor): NonNullable<Anchor['ctx']>['target'] {
     if (ctx?.target) return ctx.target;
@@ -211,17 +226,16 @@ export function assembleTimeline(
             }
             let track = main;
             const tag = video && typeof c.track === 'string' ? c.track : '';
-            if (tag && tag !== 'main' && tag !== main.id) {
-                if (reserved.has(tag)) {
-                    problems.push({ code: 'track.conflict', severity: 'warning', trackId: main.id, params: { id, tag } });
-                } else {
-                    if (!tagged.has(tag)) {
-                        const layer: ResolvedTrack = { ...main, id: tag, role: tag, label: tag, order: tagged.size + 1, clips: [] };
-                        tagged.set(tag, layer);
-                        tracks.push(layer);
-                    }
-                    track = tagged.get(tag)!;
+            const lane = shotTrackId(main.id, tag, reserved);
+            if (lane !== main.id) {
+                if (!tagged.has(lane)) {
+                    const layer: ResolvedTrack = { ...main, id: lane, role: lane, label: lane, order: tagged.size + 1, clips: [] };
+                    tagged.set(lane, layer);
+                    tracks.push(layer);
                 }
+                track = tagged.get(lane)!;
+            } else if (tag && tag !== 'main' && tag !== main.id) {
+                problems.push({ code: 'track.conflict', severity: 'warning', trackId: main.id, params: { id, tag } });
             }
 
             const ref = reference(track.id, id, tag);

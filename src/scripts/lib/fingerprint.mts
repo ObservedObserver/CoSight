@@ -3,7 +3,7 @@ import type { Structure, Fingerprint } from '../../types/comparison.js';
 import type { ProjectConfig } from '../../types/project.js';
 import { readReviewPage } from './review-page.mjs';
 import { msg } from './i18n.mjs';
-import { normalizeClock, toFilm } from '../../templates/vk-timeline.mjs';
+import { isReviewTrack, normalizeClock, repeatedIds, shotTrackId, toFilm } from '../../templates/vk-timeline.mjs';
 /**
  * Picture fingerprints: a film walked at a few frames per second, each frame kept as a small YUV picture.
  * Comparing two versions of a film is then comparing two fingerprints cell by cell (lib/diff.mjs), with no MP4 and no
@@ -199,10 +199,15 @@ export async function readStructure(browser: Browser, cfg: ProjectConfig, { onEr
     const { totalFrames, outputFps } = timebase;
     const clock = normalizeClock(details.clock);
     const tracks: Structure['tracks'] = {};
+    const reserved = new Set(details.tracks.filter(t => t && !isReviewTrack(t)).map(t => t.id));
     for (const track of details.tracks) {
         if (!track?.id || !Array.isArray(track.clips)) continue;
+        // Keep the original shot sequence for alignment. A note needs the lane
+        // when the ID repeats or the page uses a custom shot table.
+        const repeated = track.kind === 'shot' && repeatedIds(track.clips);
         tracks[track.id] = track.clips.map((c) => ({
             id: String(c.id), label: c.label ?? '', ...(c.text != null && { text: c.text }),
+            ...(repeated && (track.id !== 'shots' || repeated.has(String(c.id))) && { trackId: shotTrackId(track.id, c.track, reserved) }),
             start: +toFilm(Number(c.start), clock, timebase).toFixed(3), end: +toFilm(Number(c.end), clock, timebase).toFixed(3),
             ...(c.file && { file: c.file }), ...(c.chapter && { chapter: c.chapter }), ...(c.source && { source: c.source }), ...(c.take && { take: c.take }),
         }));

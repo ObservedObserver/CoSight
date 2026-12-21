@@ -1,4 +1,4 @@
-import { noteClipTarget } from '../../templates/vk-timeline.mjs';
+import { noteClipTarget, parseClipRef } from '../../templates/vk-timeline.mjs';
 import type { Box, ReviewNote, Clip } from '../../types/review.js';
 import type { Structure, Fingerprint, Segment, Change, PictureRun, Picture, AudioChange, Hunk } from '../../types/comparison.js';
 /**
@@ -576,6 +576,31 @@ function mergeBoxes(boxes: Box[], max = PICTURE.maxRegions) {
 
 /* ------------------------------------------------------------ notes */
 
+function namedClip(note: ReviewNote, tracks: Structure['tracks'], target: ReturnType<typeof noteClipTarget>) {
+    if (!target) return;
+    const ref = target.ref ? parseClipRef(target.ref) : undefined;
+    const track = target.track ?? ref?.trackId;
+    const id = target.id ?? ref?.clipId;
+    if (!id) return;
+    const rows = track && Object.hasOwn(tracks, track) ? tracks[track] : undefined;
+    // Labelled shots still live under their original page track in a checkpoint.
+    const shot = target.kind === 'shot' || track === 'broll' || (!rows && !target.kind && note.edit?.type === 'timing');
+    let candidates = rows?.filter(c => c.id === id && (!c.trackId || c.trackId === track)) ?? [];
+    if (!rows && shot) {
+        candidates = Object.values(tracks).flatMap(clips => clips.filter(c => c.trackId && (!track || c.trackId === track) && c.id === id));
+        if (!candidates.length) candidates = tracks.shots?.filter(c => !c.trackId && c.id === id) ?? [];
+    }
+    if (candidates.length === 1) return candidates[0];
+    // Older caches only contain the ID and timing. Never join two distant
+    // windows by assuming the first shot with that ID was the intended one.
+    const local = candidates.filter(c => overlapsNote(c, note));
+    if (local.length === 1) return local[0];
+}
+
+function overlapsNote(c: Clip, n: ReviewNote) {
+    return n.t < c.end && (n.to == null ? c.start <= n.t : c.start < n.to);
+}
+
 /**
  * Check the previous round's notes against what changed.
  *   notes   that round's notes, each { id, t, to?, ctx?, resolution?: { status } }   (times on A's clock)
@@ -588,7 +613,7 @@ function mergeBoxes(boxes: Box[], max = PICTURE.maxRegions) {
  * A change is "in scope" when it lies in the window of a note that was not declined.
  */
 export function checkNotes(hunks: Hunk[], notes: ReviewNote[], segs: Segment[], sA: Structure, { pad = 1, around = 4, shortShot = 20 } = {}) {
-    const shotsA = sA?.tracks?.shots || [], voiceA = sA?.tracks?.voice || [];
+    const tracks = sA?.tracks || {}, shotsA = tracks.shots || [], voiceA = tracks.voice || [];
     const checks: Record<string, { status: string; window: number[]; hunks: string[]; changed: boolean }> = {};
     const windows: { id: string; win: number[] }[] = [];
     for (const n of notes || []) {
@@ -596,15 +621,15 @@ export function checkNotes(hunks: Hunk[], notes: ReviewNote[], segs: Segment[], 
         const status = n.resolution?.status || 'open';
         const n0 = n.t, n1 = Number.isFinite(n.to) ? n.to! : n.t;
         let a0 = n0, a1 = n1;
-        // the short shots the note itself lies in (not their neighbours: widening must not walk from shot to shot)
-        const own = shotsA.filter(s => s.end - s.start <= shortShot && s.start <= n1 && n0 < s.end);
         const target = noteClipTarget(n);
-        // Labelled shots still live in the unsplit shots table of a checkpoint.
-        const track = target?.track;
-        const rows = track && Object.hasOwn(sA?.tracks || {}, track) ? sA.tracks[track] : undefined;
-        const shot = target?.kind === 'shot' || track === 'broll' || (!rows && !target?.kind && n.edit?.type === 'timing');
-        const named = rows?.find(c => c.id === target?.id)
-            ?? (shot ? shotsA.find(c => c.id === target?.id) : undefined);
+        const named = namedClip(n, tracks, target);
+        const onShot = target?.kind === 'shot' || target?.track === 'broll' || target?.track === 'shots' || named?.trackId;
+        // A point note saved just before a cut can already show the next frame.
+        const shown = n.to == null && n.ctx?.shot && namedClip(n, tracks, { ...n.ctx.shot, kind: 'shot' });
+        // A selected shot already defines the window. Do not extend it into
+        // shorter neighbours that happen to overlap the selected clip.
+        const context = onShot ? [] : shown ? [shown] : shotsA.filter(s => overlapsNote(s, n));
+        const own = context.filter(s => s.end - s.start <= shortShot);
         if (named) { a0 = Math.min(a0, named.start); a1 = Math.max(a1, named.end); }
         else if (!Number.isFinite(n.to)) {
             const line = voiceA.find((l) => n.t >= l.start - 0.3 && n.t < l.end + 0.3);

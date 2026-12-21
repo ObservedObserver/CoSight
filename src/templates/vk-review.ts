@@ -692,7 +692,10 @@ async function addNote() {
   const t = draftT ?? cur;
   if (draft?.text !== text || draft?.t !== t) {
     // what was under the playhead when this was written, so the agent knows which shot and line "here" is
-    const ctx = { ...(inspectorApi?.contextAt?.(t) || {}), ...(draftTarget && { target: { track: draftTarget.track, kind: draftTarget.kind, id: draftTarget.id, ref: draftTarget.ref, role: draftTarget.role, label: draftTarget.label, source: draftTarget.source } }) };
+    const ctx = { ...(inspectorApi?.contextAt?.(t) || {}), ...(draftTarget && { target: {
+      track: draftTarget.track, kind: draftTarget.kind, id: draftTarget.id, ref: draftTarget.ref,
+      role: draftTarget.role, label: draftTarget.label, source: draftTarget.source, idScope: draftTarget.idScope,
+    } }) };
     draft = { id: crypto.randomUUID(), t, text, audio: audioSrc || undefined, ...(draftTo !== null && draftTo > t && { to: draftTo }),
       ...(Object.keys(ctx).length && { ctx }), ...(draftRegion && { region: draftRegion }), ...(draftEdit && { edit: draftEdit }) };
   }

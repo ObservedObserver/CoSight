@@ -3,10 +3,10 @@ import type { ProbeResult, InspectorApi } from '../types/player.js';
 import type { ResolvedClip, ResolvedTrack, Timebase } from '../types/timeline.js';
 import { $, node } from './vk-review-dom.js';
 import { msg, htmlText } from './vk-review-i18n.mjs';
-import { assembleTimeline, classifyLegacyTrack, frameAt, fromFilm, isReviewTrack, legacyKind, toFilm } from './vk-timeline.mjs';
+import { assembleTimeline, classifyLegacyTrack, frameAt, fromFilm, isReviewTrack, legacyKind, repeatedIds, toFilm } from './vk-timeline.mjs';
 
 type Layer = Pick<ResolvedTrack, 'medium' | 'role'>;
-type DisplayClip = Clip & ResolvedClip & Layer & { trackId: string; trackLabel: string; kind: string };
+type DisplayClip = Clip & ResolvedClip & Layer & { trackId: string; trackLabel: string; kind: string; idScope?: 'track' };
 type Lane = Omit<Track, 'clips'> & Layer & { order: number; clips: DisplayClip[] };
 
 const group = (tr: Lane) => tr.kind === 'diff' || tr.kind === 'chapter' ? tr.kind : tr.medium;
@@ -27,6 +27,7 @@ function overlay(tr: Track): Lane {
 export function reviewLanes(info: ReviewDetails | undefined, cuts: number[], timebase: Timebase, audio: Track[], extra: Track[]) {
     const inputs = new Map<string, { track: Track; clip: Clip }>();
     const timeline = assembleTimeline(info, cuts, timebase, audio, inputs);
+    const repeated = repeatedIds(timeline.alignment);
     const lanes: Lane[] = timeline.tracks.map(tr => {
         const { medium, role, order, id } = tr, kind = legacyKind(tr);
         const inferred = tr.origin === 'inferred';
@@ -36,6 +37,7 @@ export function reviewLanes(info: ReviewDetails | undefined, cuts: number[], tim
             const source = raw.source || implementationLabel(c);
             return { ...raw, ...c, source, label: c.label || c.id, medium, role, kind: medium === 'video' ? kind : raw.kind || kind,
                 trackId: id, trackLabel: label, key: c.ref,
+                ...(medium === 'video' && repeated.has(c.id) && { idScope: 'track' as const }),
                 ...(tr.origin === 'page' && { sourceStart: raw.start, sourceEnd: raw.end }),
                 ...(inferred && { label: msg('timeline.clip', i + 1), context: msg('timeline.unnamed'),
                     sourceStart: fromFilm(c.start, 'page', timebase), sourceEnd: fromFilm(c.end, 'page', timebase) }) };
@@ -332,6 +334,7 @@ export function mountInspector(api: InspectorApi) {
     }
     function noteTarget(c: DisplayClip) {
         return { track: c.trackId, kind: c.kind, kindLabel: c.trackLabel, id: c.id, ref: c.ref, role: c.role,
+            idScope: c.idScope,
             label: clean(c.text || c.label).slice(0, 60), source: c.source || '', start: c.start, end: c.end };
     }
     function showSelection() {
@@ -808,7 +811,7 @@ export function mountInspector(api: InspectorApi) {
             const shot = of(tr => tr.kind === 'shot'), voice = of(tr => tr.kind === 'voice'), chapter = of(tr => tr.kind === 'chapter'), sub = of(tr => tr.id === 'subs');
             return {
                 ...(chapter && { chapter: chapter.label }),
-                ...(shot && { shot: { id: shot.id, ref: shot.ref, role: shot.role, ...(shot.source && { source: shot.source }) } }),
+                ...(shot && { shot: { id: shot.id, ref: shot.ref, role: shot.role, ...(shot.idScope && { idScope: shot.idScope }), ...(shot.source && { source: shot.source }) } }),
                 ...(voice && { voice: { id: voice.id, text: clean(voice.text || ''), ...(voice.source && { source: voice.source }) } }),
                 ...(sub && { sub: sub.label }),
             };

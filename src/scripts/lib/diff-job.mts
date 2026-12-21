@@ -28,7 +28,8 @@ import { TREE_PREFIX, serveTree, treesServable } from './tree-server.mjs';
 
 export const DIFF_VERSION = 4;
 /** What a note can point at in the older version: enough of its tracks to place the note's window (see checkNotes). */
-const anchorsOf = (structure: Structure) => Object.fromEntries(Object.entries(structure?.tracks || {}).map(([id, clips]) => [id, clips.map((c) => ({ id: c.id, start: c.start, end: c.end }))]));
+const anchorsOf = (structure: Structure) => Object.fromEntries(Object.entries(structure?.tracks || {}).map(([id, clips]) =>
+    [id, clips.map(c => ({ id: c.id, start: c.start, end: c.end, ...(c.trackId && { trackId: c.trackId }) }))]));
 const LOCK_MAX_AGE = 15 * 60_000;
 /**
  * Two checkpoints do not change, so a comparison that failed fails again: the page does not start another attempt for

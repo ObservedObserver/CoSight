@@ -36,7 +36,9 @@ Both notices leave named shots available. Until corrected, render segments and p
 
 ## 4. Follow existing notes
 
-Old notes still display and resolve. Use `vk notes --history` for previous rounds. New notes anchored to clips also store clip addresses. After tagging, run `vk timeline --note ID` with the full note ID or a unique prefix of at least four characters. A unique shot ID lets CoSight find the current address even for an old note. If several shots match, check the original time and picture.
+Old notes still display and resolve. Use `vk notes --history` for previous rounds. After tagging, run `vk timeline --note ID` with the full note ID or a unique prefix of at least four characters.
+
+When several shots share an ID, new review notes stay tied to the selected track. If that shot disappears, a same-ID shot on another track won't inherit its notes. For older notes, CoSight checks the original time before following a changed address. If the result is ambiguous, compare the original picture and time with the listed candidates before editing.
 
 ## 5. Current limits
 
