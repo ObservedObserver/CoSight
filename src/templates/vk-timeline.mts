@@ -8,6 +8,11 @@ export function normalizeClock(clock?: string): Clock {
     return clock === 'film' || clock === 'page' ? clock : 'story';
 }
 
+/** The output rate defaults to the film page's native rate when no fps is configured. */
+export function sourceFpsFor(outputFps: number, speed?: number): number {
+    return speed ? outputFps / speed : outputFps;
+}
+
 export function toFilm(t: number, from: InputClock, { lead, sourceFps, outputFps }: Timebase): number {
     const clock = normalizeClock(from);
     if (clock === 'film') return t;

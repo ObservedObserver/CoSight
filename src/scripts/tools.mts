@@ -1,7 +1,7 @@
 import { errorMessage } from './lib/errors.mjs';
 import type { TimeChange, ReviewNote, Take } from '../types/review.js';
 import type { CliArgs, ProjectConfig } from '../types/project.js';
-import { sameAnchor } from '../templates/vk-timeline.mjs';
+import { sameAnchor, sourceFpsFor } from '../templates/vk-timeline.mjs';
 import { UI_FILES } from './lib/i18n.mjs';
 /**
  * vk review [--audio out/mix.wav] [--t 12]   write vk-review.html into the project and print its URL
@@ -55,10 +55,12 @@ export async function review(args: CliArgs) {
     const pagePath = base.pathname.replace(/\/?$/, '/');
     if (pagePath !== '/') q.set('path', pagePath);
     if (cfg.size) q.set('size', cfg.size.join('x'));
-    if (cfg.speed) {
-        const outfps = cfg.fps ?? 60;
-        q.set('fps', String(outfps / cfg.speed));
-        q.set('outfps', String(outfps));
+    if (cfg.fps) {
+        q.set('fps', String(sourceFpsFor(cfg.fps, cfg.speed)));
+        q.set('outfps', String(cfg.fps));
+    } else if (cfg.speed && cfg.speed !== 1) {
+        // The review URL can be generated before the server is up. Read the native rate in the player.
+        q.set('speed', String(cfg.speed));
     }
     let audioPath = null;
     if (args.audio) {

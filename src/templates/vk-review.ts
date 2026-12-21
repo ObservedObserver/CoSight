@@ -2,7 +2,7 @@ import type { Edit, Region, DraftNote, Resolution, ReviewNote, Director } from '
 import type { Hooks, ExtraTimeline, Target, PastTree, Inspector, Picker, Comparison } from '../types/player.js';
 import { errorMessage, $ } from './vk-review-dom.js';
 import { msg, htmlText, catalogs, language, preferenceKey } from './vk-review-i18n.mjs';
-import { frameAt, sameAnchor, toFilm } from './vk-timeline.mjs';
+import { frameAt, sameAnchor, sourceFpsFor, toFilm } from './vk-timeline.mjs';
 
 document.documentElement.lang = language;
 document.title = 'CoSight · ' + msg('review');
@@ -33,7 +33,8 @@ if (blind) {
 }
 const page = P.get('page') || '';                 // the project's own query (e.g. comp=film)
 const fps = Number(P.get('fps') || 0);            // page clock fps (0 = page default)
-const outfps = Number(P.get('outfps') || 0);      // frames per second of film time (≠ fps for sped-up cuts)
+let outfps = Number(P.get('outfps') || 0);        // frames per second of film time (≠ fps for sped-up cuts)
+const cutSpeed = fps && outfps ? outfps / fps : Number(P.get('speed')) || 1;
 const audioSrc = P.get('audio');
 let activeAudioSrc = audioSrc;
 const sizeHint = (P.get('size') || '').split('x').map(Number);
@@ -819,6 +820,13 @@ frame.onload = () => {
   const wait = () => {
     const d = frame.contentWindow!.__director;
     if (!d || !d.ready) return window.setTimeout(wait, 100);
+    // A speed-only link needs the composition's own frame rate before it can request the source clock.
+    if (!fps && !outfps && cutSpeed !== 1) {
+      outfps = d.fps;
+      q.set('fps', String(sourceFpsFor(outfps, cutSpeed)));
+      frame.src = (pastTree?.url || P.get('path') || '/') + '?' + q;
+      return;
+    }
     D = d; total = d.totalFrames / perSec(); $('loading').hidden = true; clearTimeout(slowLoad);
     const filmTitle = frame.contentDocument?.title;
     if (filmTitle && $('project-name').textContent === msg('review')) { $('project-name').textContent = filmTitle; document.title = filmTitle + msg('review.suffix'); }
@@ -861,7 +869,7 @@ if (!blind) import('./vk-review-inspector.js').then(({ mountInspector }) => moun
   canNote: () => readyForNotes && round === currentRound,
   seek: (t: number) => { pause(); seek(t); }, fit, tc,
   notes: () => notes, noteColor: reviewerColor,
-  dataUrl: P.get('details'), audioSrc, auditionSource, pageQuery: page, cutSpeed: fps && outfps ? outfps / fps : 1,
+  dataUrl: P.get('details'), audioSrc, auditionSource, pageQuery: page, cutSpeed,
   extraTracks: () => extraTimeline.tracks, extraVersion: () => extraTimeline.version, clipActions: (c) => extraTimeline.actions?.(c) || [],
   range: () => (draftT !== null && draftTo !== null ? { a: draftT, b: draftTo } : rangeIn !== null ? { a: rangeIn, b: Math.max(rangeIn, cur) } : null),
 })).then((inspector) => {
@@ -880,7 +888,7 @@ if (!blind) import('./vk-review-inspector.js').then(({ mountInspector }) => moun
       director: () => D, current: () => cur, total: () => total, perSec, playing: () => playing,
       play, pause, seek, fit, drawTrack, columns: (n) => { stageCols = n; fit(); },
       round: () => round, currentRound: () => currentRound, ready: () => readyForNotes, pastTree: () => pastTree,
-      speed: fps && outfps ? outfps / fps : 1, audioSrc, auditionSource, isShortcut: isReviewShortcut,
+      speed: cutSpeed, audioSrc, auditionSource, isShortcut: isReviewShortcut,
     });
     window.__vkCompare = compare;   // for the kit's own tests (tests/test-compare-ui.mjs)
   }).catch(e => console.warn('compare unavailable', e));   // a dev server started before the kit had it does not serve the module

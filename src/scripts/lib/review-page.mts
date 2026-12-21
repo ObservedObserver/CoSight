@@ -1,6 +1,7 @@
 import type { Browser } from 'playwright-core';
 import type { ProbeMessage, ProbeResult } from '../../types/player.js';
 import type { ProjectConfig } from '../../types/project.js';
+import { sourceFpsFor } from '../../templates/vk-timeline.mjs';
 import { openPage } from './core.mjs';
 
 /** Comparison requires the probe. Live queries can also use a page's own details or just its cuts. */
@@ -14,9 +15,16 @@ export async function readReviewPage(browser: Browser, cfg: ProjectConfig, { req
         probe = r.ok && /json/.test(r.headers.get('content-type') || '') ? (await r.json()).url : null;
     } catch { probe = null; }
     if (!probe && requireProbe) return null;
-    const outFps = cfg.fps ?? 60;
-    const srcFps = cfg.speed ? outFps / cfg.speed : null;
-    const { page } = await openPage(browser, { ...cfg, query: { ...cfg.query, review: '1' } }, { t: 0, fps: srcFps, size: cfg.size || [1920, 1080], onError });
+    const open = (fps: number | null) => openPage(browser, { ...cfg, query: { ...cfg.query, review: '1' } },
+        { fps, size: cfg.size || [1920, 1080], onError });
+    let film = await open(cfg.fps ? sourceFpsFor(cfg.fps, cfg.speed) : null);
+    // Like probeClock, learn the native output rate first for speed-only cuts.
+    const outputFps = cfg.fps ?? film.info.fps;
+    if (!cfg.fps && cfg.speed && cfg.speed !== 1) {
+        await film.page.close();
+        film = await open(sourceFpsFor(outputFps, cfg.speed));
+    }
+    const { page } = film;
     try {
         const got = await page.evaluate(async ({ url, requireProbe }) => {
             let reason: ProbeMessage = '';
@@ -37,7 +45,7 @@ export async function readReviewPage(browser: Browser, cfg: ProjectConfig, { req
                 cuts: d.cuts || [], lead: Number(d.lead || 0), sourceFps: d.fps, totalFrames: d.totalFrames };
         }, { url: probe, requireProbe });
         const { lead, sourceFps, totalFrames, details, cuts, reason, problems } = got;
-        const timebase = { lead, sourceFps, outputFps: cfg.speed ? outFps : sourceFps, totalFrames };
+        const timebase = { lead, sourceFps, outputFps, totalFrames };
         return { details, cuts, reason, problems, timebase };
     } finally {
         await page.close();

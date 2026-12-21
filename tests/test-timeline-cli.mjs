@@ -15,7 +15,8 @@ const kit = path.dirname(import.meta.dirname);
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vk-timeline-')));
 const file = name => path.join(dir, name);
 const run = promisify(execFile);
-const vk = async (...args) => (await run(process.execPath, [path.join(kit, 'scripts/vk.mjs'), 'timeline', '--project', dir, ...args])).stdout;
+const command = async (name, ...args) => (await run(process.execPath, [path.join(kit, 'scripts/vk.mjs'), name, '--project', dir, ...args])).stdout;
+const vk = (...args) => command('timeline', ...args);
 const json = async (...args) => JSON.parse(await vk('--json', ...args));
 const tagged = ['--query', 'case=tagged'];
 
@@ -29,7 +30,19 @@ const variant = {
             if (mode === 'other') window.__director.cuts = [1];
             if (mode === 'manual') window.__reviewDetails = { clock: 'film', tracks: [
                 { id: 'manual', label: 'Manual', kind: 'shot', clips: [{ id: 'only', start: 1, end: 2 }] },
-            ] };`;
+            ] };
+            if (mode === 'rates') {
+                const params = new URLSearchParams(location.search);
+                const d = window.__director;
+                d.fps = Number(params.get('fps') || params.get('native'));
+                d.totalFrames = 6 * d.fps;
+                d.cuts = [1.01];
+                d.pure = true;
+                d.setFrame = f => { d.frame = f; d.shot = f / d.fps < 1.01 ? 'intro' : 'desk'; };
+                window.__reviewDetails = { clock: 'story', tracks: [{ id: 'shots', label: 'Shots', kind: 'shot', clips: [
+                    { id: 'intro', start: 0, end: 1.01 }, { id: 'desk', start: 1.01, end: 6, track: 'broll' },
+                ] }] };
+            }`;
     },
 };
 async function serve(plugin, check) {
@@ -42,6 +55,37 @@ async function serve(plugin, check) {
         server.httpServer.closeAllConnections?.();
         await server.close();
     }
+}
+
+async function checkRates(cfg) {
+    const browser = await launch(deps(dir).chromium);
+    try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(10000);
+        // At 1.011s a 60 fps clock is already in desk, whereas a 30 fps clock is still in intro.
+        for (const [native, fps, speed, sourceFps, outputFps, frame, shot] of [
+            [60, 30, undefined, 30, 30, 30, 'intro'],
+            [60, 30, 1.5, 20, 30, 30, 'desk'],
+            [24, undefined, 1.5, 16, 24, 24, 'desk'],
+            [24, undefined, undefined, 24, 24, 24, 'intro'],
+        ]) {
+            const query = { case: 'rates', native: String(native) };
+            fs.writeFileSync(file('video-kit.json'), JSON.stringify({ ...cfg, fps, speed, query, checkpoints: false }));
+            const timeline = await json('--at', '1.011');
+            assert.deepEqual([timeline.timebase.sourceFps, timeline.timebase.outputFps, timeline.at.frame,
+                timeline.tracks[0].clips[0].id], [sourceFps, outputFps, frame, shot]);
+            const probe = JSON.parse(await command('probe', '--t', '1.011', '--js', '[__director.fps, __director.frame, __director.shot]'));
+            assert.deepEqual(probe, [sourceFps, frame, shot]);
+            const url = (await command('review', '--t', '1.011')).split('\n')[0];
+            await page.goto(url);
+            const shown = await page.waitForFunction(() => {
+                const d = document.querySelector('#frame').contentWindow.__director;
+                return d?.shot && [d.fps, d.frame, d.shot];
+            });
+            assert.deepEqual(await shown.jsonValue(), probe);
+        }
+        console.log('ok  review, timeline and probe agree with configured or native fps, with and without speed');
+    } finally { await browser.close(); }
 }
 
 try {
@@ -128,6 +172,7 @@ try {
         console.log('ok  without plugin, explicit details win and cuts are the fallback');
     });
     assert.ok(!fs.existsSync(file('.video-kit')));
+    await serve(true, () => checkRates(cfg));
 } finally {
     fs.rmSync(dir, { recursive: true, force: true });
 }

@@ -1,5 +1,6 @@
 import { ALWAYS } from './config.mjs';
 import { errorMessage, errorCode } from './errors.mjs';
+import { sourceFpsFor } from '../../templates/vk-timeline.mjs';
 import type { Browser, CDPSession, Page } from 'playwright-core';
 import type { CliArgs, ProjectConfig, EncoderProfile } from '../../types/project.js';
 /**
@@ -452,7 +453,7 @@ export async function probeInfo(browser: Browser, cfg: ProjectConfig, { fps = nu
  * srcFps = outFps / speed for sped-up cuts (rendered on the source clock, encoded at outFps).
  */
 export async function probeClock(browser: Browser, cfg: ProjectConfig, { outFps: want = null, fps: forced = null, track = null }: PageOptions = {}) {
-    const srcFor = (o: number) => (forced ? Number(forced) : cfg.speed ? o / cfg.speed : o);
+    const srcFor = (o: number) => forced ? Number(forced) : sourceFpsFor(o, cfg.speed);
     let info = await probeInfo(browser, cfg, { fps: want ? srcFor(want) : null, track });
     const outFps = want ?? info.fps;
     const srcFps = srcFor(outFps);
