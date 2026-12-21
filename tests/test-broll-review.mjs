@@ -35,10 +35,10 @@ try {
         { id: 'l2', start: 6, end: 8, text: 'Also here' },
         { id: 'l3', start: 8, end: 9, text: 'Outside' },
     ];`);
-    write('index.html', `<!doctype html><body><script>window.revision = 'REVISION';</script><script type="module">
+    write('index.html', `<!doctype html><body><output></output><script>window.revision = 'REVISION';</script><script type="module">
         import { SHOTS } from '/src/film.tsx';
         window.__director = { ready: true, fps: 30, totalFrames: 1200, width: 640, height: 360,
-            cuts: SHOTS.slice(1).map(s => s.from), setFrame() {} };
+            cuts: SHOTS.slice(1).map(s => s.from), setFrame(f) { document.querySelector('output').value = f; } };
     </script></body>`);
     server = await createServer({ root, configFile: false, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false },
         plugins: [{ name: 'broll-variant', transformIndexHtml: html => html.replace('REVISION', revision) }, videoKit()] });
@@ -134,9 +134,42 @@ try {
     const voiceTarget = page.locator('.note .anchor').getByTitle(/voice\/l2/);
     await voiceTarget.waitFor();
     assert.equal(await voiceTarget.innerText(), 'Target: Also here');
+    console.log('ok  canvas hover, jump, persisted anchors and timing proposal');
+
+    // 3.984 s displays frame 120 (desk), but the displayed time 3.98 would seek to frame 119 (intro).
+    await page.goto(url + '/__vk/review?fps=30&lang=en&t=3.984');
+    await lane.waitFor();
+    await page.locator('#round-info').filter({ hasText: 'Notes are saved in the project' }).waitFor({ state: 'attached' });
+    const rendered = f => page.frameLocator('#frame').locator('output').filter({ hasText: String(f) }).waitFor();
+    await rendered(120);
+    await page.keyboard.press('m');
+    await page.keyboard.insertText('First desk frame');
+    await page.keyboard.press('Enter');
+    const mark = page.locator('.note').filter({ hasText: 'First desk frame' });
+    await mark.waitFor();
+    const point = readNotes(root).find(n => n.text === 'First desk frame');
+    assert.equal(point.ctx.shot.ref, 'broll/desk');
+    await page.keyboard.press('ArrowLeft');
+    await rendered(119);
+    await mark.locator('.t').click();
+    await rendered(120);
+    const at = JSON.parse(await vk('timeline', '--at', String(point.t), '--json'));
+    assert.equal(at.at.frame, 120);
+    assert.equal(at.tracks[0].clips[0].ref, point.ctx.shot.ref);
+
+    await page.keyboard.press('i');
+    await page.keyboard.press('Shift+ArrowRight');
+    await rendered(150);
+    await page.keyboard.press('o');
+    await page.keyboard.insertText('First second of desk');
+    await page.keyboard.press('Enter');
+    await page.locator('.note').filter({ hasText: 'First second of desk' }).waitFor();
+    const range = readNotes(root).find(n => n.text === 'First second of desk');
+    assert.deepEqual([Math.round(range.t * 30), Math.round(range.to * 30)], [120, 150]);
+    assert.equal(range.ctx.shot.ref, 'broll/desk');
+    console.log('ok  point and range notes, jump and CLI agree on the first B-roll frame');
     assert.deepEqual(errors, []);
     await browser.close(); browser = null;
-    console.log('ok  canvas hover, jump, persisted anchors and timing proposal');
 
     const args = ['timeline', '--note', proposal.id.slice(0, 8)];
     const live = JSON.parse(await vk(...args, '--json'));

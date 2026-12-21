@@ -96,9 +96,12 @@ async function checkClocks(browser, origin) {
             const posted = page.waitForRequest(r => r.url().endsWith('/__vk/notes') && r.method() === 'POST');
             await page.click('#save');
             const [note] = (await posted).postDataJSON().notes;
-            ok('a note at 3.33 s resolves to the shot starting on frame 200', note.t === 3.33 && note.ctx?.shot?.id === id);
+            ok('a note displayed as 3.33 s retains the exact time of frame 200',
+                note.t === expected / fps && note.ctx?.shot?.id === id && (await page.textContent('.note .t')) === '00:03.33');
+            await page.keyboard.press('[');
+            await page.waitForFunction(() => document.querySelector('#frame').contentWindow.__director.frame === 0);
             await page.click('.note .t');
-            await page.waitForFunction(() => document.querySelector('#assembly-canvas').getAttribute('aria-valuenow') === '3.33');
+            await page.waitForFunction(t => Number(document.querySelector('#assembly-canvas').getAttribute('aria-valuenow')) === t, note.t);
             ok('jumping to the saved note keeps the same shot active', (await page.textContent('#active-clips')).includes(id));
         }
     }

@@ -368,7 +368,7 @@ async function watchAndNote(page, first) {
     ok('L from the old picture ends the alternating loop', !(await state(page)).loop);
     await scrub(page, 7.25);
     await focusPicture(page, 'frame-old');
-    const pinned = await time(page);
+    const pinned = await time(page), [pinnedFrame] = await framePair(page);
     await page.keyboard.press('m');
     ok('M from the previous picture focuses the composer', await page.locator('#text').evaluate(el => el === document.activeElement));
     const text = '从对比画面记下的本轮意见';
@@ -379,7 +379,8 @@ async function watchAndNote(page, first) {
     const r2 = await json(origin + '/__vk/notes?page=&round=2');
     const note = r2.notes.find(n => n.text === text);
     ok('Enter stores the note in R2 at the current film time while comparison stays on',
-        response.ok() && note?.round === 2 && note.t === pinned && (await state(page)).on, { pinned, note });
+        response.ok() && note?.round === 2 && Math.round(note.t * 100) / 100 === pinned &&
+        Math.round(note.t * 30) === pinnedFrame && (await state(page)).on, { pinned, pinnedFrame, note });
 }
 
 async function offChecks(page) {

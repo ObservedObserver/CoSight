@@ -648,6 +648,7 @@ $('recover').onclick = async () => {
 };
 
 // ---------- writing: a note belongs to the frame on screen when writing started ----------
+// Keep film seconds intact through save and seek. Rounding to the displayed time can cross a frame boundary.
 function clearAnchor() { draftTo = null; draftTarget = null; draftRegion = null; draftEdit = null; draftPinned = false; rangeIn = null; picker?.show(null); }
 const EDIT_NAMES = { text: msg('edit.text'), timing: msg('edit.timing'), gap: msg('edit.gap'), gain: msg('edit.gain') };
 function noteAt() {
@@ -666,10 +667,10 @@ function noteAt() {
   if (draftTarget) tag((draftTarget.kindLabel || msg('clip')) + ' ' + (draftTarget.label || draftTarget.id), draftTarget.source, () => { draftTarget = null; draftTo = null; draftEdit = null; });
   else if (draftTo !== null) tag(msg('range.label'), msg('range.hint'), () => { draftTo = null; });
   if (draftRegion) tag(msg('notes.region') + (draftRegion.el?.text ? msg('label.separator') + draftRegion.el.text.slice(0, 12) : ''), draftRegion.el?.comp, () => { draftRegion = null; picker?.show(null); });
-  if (D && !draftPinned && Math.abs(draftT - cur) > .005) {
+  if (D && !draftPinned && frameAt(draftT, timebase(D)) !== frameAt(cur, timebase(D))) {
     const now = document.createElement('button'); now.type = 'button'; now.id = 'note-at-now'; now.textContent = msg('notes.useNow') + tc(cur);
     now.onmousedown = (e) => e.preventDefault();   // keep the caret in the note
-    now.onclick = () => { draftT = +cur.toFixed(2); draft = null; noteAt(); };
+    now.onclick = () => { draftT = cur; draft = null; noteAt(); };
     el.append(now);
   }
 }
@@ -680,14 +681,14 @@ function growNote() {
 }
 function beginDraft() {
   if (playing) pause();
-  if (!draftPinned && (draftT === null || !$('text').value.trim())) draftT = +cur.toFixed(2);
+  if (!draftPinned && (draftT === null || !$('text').value.trim())) draftT = cur;
   noteAt();
 }
 function backToPicture() { (document.activeElement as HTMLElement | null)?.blur?.(); noteAt(); }
 async function addNote() {
   const input = $('text'), text = input.value.trim();
   if (!text) { input.focus(); return; }
-  const t = draftT ?? +cur.toFixed(2);
+  const t = draftT ?? cur;
   if (draft?.text !== text || draft?.t !== t) {
     // what was under the playhead when this was written, so the agent knows which shot and line "here" is
     const ctx = { ...(inspectorApi?.contextAt?.(t) || {}), ...(draftTarget && { target: { track: draftTarget.track, kind: draftTarget.kind, id: draftTarget.id, ref: draftTarget.ref, role: draftTarget.role, label: draftTarget.label, source: draftTarget.source } }) };
@@ -712,7 +713,7 @@ $('text').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addNote(); }
 });
 // A stretch (I / O), a clip chosen on the timeline, or a box on the picture: each pins the note being written to it.
-function pinRange(a: number, b: number) { draftT = +a.toFixed(2); draftTo = +b.toFixed(2); draftPinned = true; draft = null; rangeIn = null; }
+function pinRange(a: number, b: number) { draftT = a; draftTo = b; draftPinned = true; draft = null; rangeIn = null; }
 function openComposer() { pause(); inspectorApi?.tab?.('notes'); $('text').focus(); noteAt(); drawTrack(); }
 addEventListener('vk-note-target', (e) => {
   const c = e.detail; if (!c || round !== currentRound) return;
@@ -734,7 +735,7 @@ function pickRegion() {
   picker.start((region) => {
     $('pick-region').classList.remove('on');
     if (!region) return;
-    if (draftT === null || !draftPinned) draftT = +cur.toFixed(2);
+    if (draftT === null || !draftPinned) draftT = cur;
     draftRegion = region; draftPinned = true; draft = null; picker?.show(region); openComposer();
   });
 }
@@ -801,7 +802,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === ']') { const n = cuts().find((c) => c > cur + 1e-3); if (n !== undefined) { pause(); seek(n); } }
   else if (e.key === '[') { const p = cuts().filter((c) => c < cur - 0.05).pop(); pause(); seek(p ?? 0); }
   else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); if (!e.repeat) { pause(); $('text').focus(); } }
-  else if ((e.key === 'i' || e.key === 'I') && !e.repeat && !blind && round === currentRound) { e.preventDefault(); rangeIn = +cur.toFixed(2); say(msg('range.hintOut', tc(rangeIn))); noteAt(); drawTrack(); }
+  else if ((e.key === 'i' || e.key === 'I') && !e.repeat && !blind && round === currentRound) { e.preventDefault(); rangeIn = cur; say(msg('range.hintOut', tc(rangeIn))); noteAt(); drawTrack(); }
   else if ((e.key === 'o' || e.key === 'O') && !e.repeat && !blind && round === currentRound) {
     e.preventDefault();   // the key that opens the composer must not be typed into it
     if (rangeIn === null) say(msg('range.pressI'));
