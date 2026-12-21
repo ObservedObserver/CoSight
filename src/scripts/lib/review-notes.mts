@@ -1,5 +1,6 @@
 import { errorCode } from './errors.mjs';
 import type { TimeChange, Edit, Anchor, DraftNote, ReviewNote, NoteUpdate } from '../../types/review.js';
+import { noteClipTarget } from '../../templates/vk-timeline.mjs';
 import { msg } from './i18n.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -231,7 +232,22 @@ function cleanEdit(e: Edit, note: DraftNote): Edit {
     throw new Error(msg('edit.unknown') + (e as { type: unknown }).type);
 }
 
-function cleanNote(n: DraftNote, page: string, round: number, role?: string): ReviewNote {
+function fallbackNoteId(base: unknown[], anchor: Anchor, byId: ReadonlyMap<string, ReviewNote>) {
+    const target = noteClipTarget(anchor);
+    if (!target) return sha(base);
+    // Earlier imports without ctx.target used the plain note ID. Reuse it only for
+    // the same clip so retries keep their original ID and content conflict checks.
+    if (!anchor.ctx?.target) {
+        const legacy = byId.get(sha(base));
+        if (legacy && !legacy.ctx?.target) {
+            const old = noteClipTarget(legacy);
+            if (old && old.track === target.track && old.id === target.id) return legacy.id;
+        }
+    }
+    return sha([...base, target.ref || [target.track, target.kind, target.id]]);
+}
+
+function cleanNote(n: DraftNote, page: string, round: number, role: string | undefined, byId: ReadonlyMap<string, ReviewNote>): ReviewNote {
     if (!n || !Number.isFinite(n.t) || n.t < 0 || typeof n.text !== 'string' || !n.text.trim()) throw new Error(msg('notes.required'));
     if (n.audio != null && typeof n.audio !== 'string') throw new Error(msg('notes.audio'));
     if (n.id != null && (typeof n.id !== 'string' || !n.id.trim())) throw new Error(msg('notes.id'));
@@ -239,9 +255,8 @@ function cleanNote(n: DraftNote, page: string, round: number, role?: string): Re
     role = n.role ?? role;
     if (role != null && (typeof role !== 'string' || !role.trim())) throw new Error(msg('notes.roleType'));
     role = role?.trim();
-    const anchor = cleanAnchor(n), target = anchor.ctx?.target;
-    const identity = target ? [target.ref || [target.track, target.kind, target.id]] : [];
-    const id = n.id ?? sha([page, round, role, n.t, n.text, n.audio, ...identity]);
+    const anchor = cleanAnchor(n);
+    const id = n.id ?? fallbackNoteId([page, round, role, n.t, n.text, n.audio], anchor, byId);
     return { id, page, round, t: n.t, text: n.text, ...(role && { role }), ...(n.audio && { audio: n.audio }), ...anchor, at: new Date().toISOString() };
 }
 
@@ -258,7 +273,7 @@ export function applyNotes(root: string, { page, round, action, notes, role, id 
         for (const n of notes) {
             if ((n?.page != null && n.page !== page) || (n?.round != null && n.round !== round)) throw new Error(msg('notes.mismatch'));
             if (n?.role != null && n.role !== role) throw new Error(msg('notes.singleRole'));
-            const note = cleanNote(n, page, round, role);
+            const note = cleanNote(n, page, round, role, byId);
             const old = byId.get(note.id);
             const anchors = (x: ReviewNote) => JSON.stringify([x.to ?? null, x.ctx ?? null, x.region ?? null, x.edit ?? null]);
             if (old && (['page', 'round', 'role', 't', 'text', 'audio'].some(k => old[k as keyof ReviewNote] !== note[k as keyof ReviewNote]) || anchors(old) !== anchors(note))) throw conflict(msg('notes.used') + note.id);
