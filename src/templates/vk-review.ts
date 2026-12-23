@@ -920,7 +920,8 @@ async function loadProbe(win: Window) {
     const { url } = await r.json();
     if (!url || frame.contentWindow !== win) return;
     win.__vkReviewMessage = msg;
-    await (win as Window & typeof globalThis).Function('u', 'return import(u)')(url);
+    // Absolute: the browser may reuse this compiled function from another project's page, and a relative URL would resolve there.
+    await (win as Window & typeof globalThis).Function('u', 'return import(u)')(new URL(url, win.location.href).href);
   } catch (e) {
     console.warn('review probe', e);
     try { win.__reviewAuto ??= { ok: false, reason: msg('probe.failed') + (errorMessage(e)), problems: [] }; } catch {}
