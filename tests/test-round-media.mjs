@@ -242,3 +242,5 @@ try {
     await browser?.close(); await server?.close();
     fs.rmSync(root, {recursive:true, force:true});
 }
+// Vite's file watcher on macOS sometimes keeps running after close(), and this finished process with it.
+process.exit();
