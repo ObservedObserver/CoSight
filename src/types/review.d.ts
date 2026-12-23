@@ -36,7 +36,13 @@ export interface ReviewNote extends DraftNote {
     at: string;
     resolution?: Resolution;
 }
-export interface ReviewRound { id: number; at: string; fingerprint: string | null }
+export interface ReviewMedia {
+    audio: string | null;
+    details: string | null;
+    /** `speed` is absent from rounds recorded before it was stored. */
+    clock?: { fps: string | null; outfps: string | null; speed?: string | null; size: string | null; path: string | null };
+}
+export interface ReviewRound { id: number; at: string; fingerprint: string | null; media?: ReviewMedia }
 export interface NoteUpdate {
     page: string;
     round: number;

@@ -87,6 +87,15 @@ export function prompterScript(cfg: ProjectConfig, audioPath: string | null, exp
     return file ? { source: path.relative(cfg.dir, file), lines: read(file) } : null;
 }
 
+// Older rounds only recorded the source mix in the checkpoint. Reuse the exact CLI cache key
+// for their default script, including the cut and speed. Never pick a file by recency.
+export function reviewDataName(cfg: ProjectConfig, audioPath: string | null, script?: string, data?: ReviewData) {
+    const key: unknown[] = [cfg.query, audioPath, cfg.speed, script || null];
+    // The same mix path can be reused with different tracks or script text in later rounds.
+    if (data) key.push({ ...data, generatedAt: undefined });
+    return `vk-review-data-${sha(key)}.json`;
+}
+
 // Backward-compatible display strings in the stored data have a fixed language.
 const legacy = (key: string, ...args: unknown[]) => translate('en', key, ...args);
 function warn(data: ReviewData, key: string, ...args: unknown[]) {
@@ -171,7 +180,7 @@ export async function buildReviewData(cfg: ProjectConfig, audioPath: string | nu
             data.mixEditor = editorManifest(editable);
         } else warn(data, 'data.stems');
     }
-    const filename = `vk-review-data-${sha([cfg.query, audioPath, cfg.speed, script || null])}.json`;
+    const filename = reviewDataName(cfg, audioPath, script, data);
     const dir = path.join(cfg.dir, '.video-kit', 'review-data');
     fs.mkdirSync(dir, { recursive: true });
     const target = path.join(dir, filename);

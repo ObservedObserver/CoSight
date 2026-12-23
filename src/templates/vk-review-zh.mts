@@ -452,6 +452,8 @@ export default {
     "audio.request": "音频请求失败：HTTP {0}，请检查文件路径",
     "round.view": "你在看 {0} 的历史意见，只能看不能写。",
     "round.frozen": "画面和声音是 {0} 开始时的。",
+    "round.noMedia": "无法确认本轮画面和混音是否匹配，已关闭音频。请重新打开 vk review 生成的链接。",
+    "round.noDetails": "本轮缺少可核实的音频详情，请重新运行 vk review。",
     "round.noSnapshot": "画面是当前工程，不是 {0} 当时的画面。",
     "round.confirmText": "开启 R{0} 后，{1}的意见会变成只读的历史。",
     "notes.savedTo": "已存入项目 · R{0} · 空格继续播放",

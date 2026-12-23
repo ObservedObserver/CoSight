@@ -19,7 +19,7 @@ import { applyNotes, reviewerFile, readNotes, withReviewLock } from './lib/revie
 import { buildReviewData } from './lib/review-data.mjs';
 import { readTakes, readAllTakes, decideTake, purgeDiscarded, takeFile, takesDir } from './lib/voice-takes.mjs';
 
-import { rounds, startRound, reviewFingerprint } from './lib/review-rounds.mjs';
+import { reviewAudioUrl, rounds, startRound, reviewFingerprint } from './lib/review-rounds.mjs';
 import { STATUSES, readStatus, resolveNote } from './lib/review-status.mjs';
 import { readThumbs, startThumbs } from './lib/review-thumbs.mjs';
 import { checkpointOf, createCheckpoint, keepRecentRounds, listCheckpoints, pruneCheckpoints } from './lib/trees.mjs';
@@ -67,13 +67,14 @@ export async function review(args: CliArgs) {
         const abs = resolveAudioInput(cfg, args.audio)!;
         audioPath = abs;
         const rel = path.relative(cfg.dir, abs);
-        const enc = (p: string) => p.split(path.sep).map(encodeURIComponent).join('/');
         if (rel.startsWith('..')) console.error(`warning: ${abs} is outside the project; the dev server may refuse to serve it (the review page will show an audio error and pause)`);
-        q.set('audio', rel.startsWith('..') ? `/@fs${enc(abs)}` : `/${enc(rel)}`);
+        q.set('audio', reviewAudioUrl(cfg.dir, abs));
     }
     q.set('details', await buildReviewData(cfg, audioPath, { script: args.script ? String(args.script) : undefined }));
     const fingerprint = reviewFingerprint(cfg, audioPath);
-    const roundId = await withReviewLock(cfg.dir, () => startRound(cfg.dir, page, fingerprint, !!args['new-round']));
+    const media = { audio: q.get('audio'), details: q.get('details'),
+        clock: { fps: q.get('fps'), outfps: q.get('outfps'), speed: q.get('speed'), size: q.get('size'), path: q.get('path') } };
+    const roundId = await withReviewLock(cfg.dir, () => startRound(cfg.dir, page, fingerprint, !!args['new-round'], media));
     q.set('round', String(roundId));
     // Freeze what this round is reviewing, so the next round can be compared with it (vk diff, the page's compare view).
     let frozen = false;

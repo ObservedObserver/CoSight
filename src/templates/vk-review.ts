@@ -1,4 +1,4 @@
-import type { Edit, Region, DraftNote, Resolution, ReviewNote, Director } from '../types/review.js';
+import type { ReviewMedia, ReviewRound, Edit, Region, DraftNote, Resolution, ReviewNote, Director } from '../types/review.js';
 import type { Hooks, ExtraTimeline, Target, PastTree, Inspector, Picker, Comparison } from '../types/player.js';
 import { errorMessage, $ } from './vk-review-dom.js';
 import { msg, htmlText, catalogs, language, preferenceKey } from './vk-review-i18n.mjs';
@@ -25,26 +25,101 @@ $('notes').dataset.empty = msg('notes.empty');
 const selector = $('language');
 for (const [code, catalog] of Object.entries(catalogs)) selector.add(new Option(catalog.nativeName, code));
 selector.value = language;
+const page = P.get('page') || '';
+const baseKey = 'vk-review:' + (projectKey ? projectKey + ':' : '') + location.pathname + '?' + page;
+type RoundState = {
+  current: number; selected: number; history?: ReviewRound[]; notes?: Note[]; schema?: number;
+  media?: ReviewMedia; checkpoint?: PastTree; previous?: { round: number; notes: ReviewNote[] };
+};
+async function readRound(selected: string | null, initial = false): Promise<RoundState> {
+  const params = new URLSearchParams({page, schema:'2'});
+  if (selected !== null) params.set('round', selected);
+  if (initial) params.set('playback', '1');
+  const r = await vkFetch((blind ? '/__vk/round?' : '/__vk/notes?') + params, {cache:'no-store', signal: AbortSignal.timeout(8000)});
+  if (!r.ok) throw Error();
+  const result: RoundState = await r.json();
+  if (!Number.isInteger(result.current) || !Number.isInteger(result.selected)) throw Error();
+  return result;
+}
+
+// A running older plugin serves the latest templates but only knows about the checkpoint.
+// Its frozen audio (including explicit silence) is authoritative. Never infer a mix from a filename.
+async function olderMedia(state: RoundState): Promise<ReviewMedia | undefined> {
+  const stored = state.history?.find(r => r.id === state.selected)?.media;
+  const cp = state.checkpoint;
+  if (state.selected !== state.current) return cp && { ...stored, audio: cp.audioUrl, details: stored?.details ?? null };
+  if (stored || !cp) return stored;
+  const fallback = { audio: cp.audioUrl, details: null };
+  if (!cp.audioUrl) return fallback;
+  try {
+    const response = await vkFetch('/.video-kit/checkpoints/' + cp.id + '.json', {cache:'no-store', signal:AbortSignal.timeout(4000)});
+    const ref = (await response.json()).refs.find((r: {page:string; round:number}) => r.page === page && r.round === state.selected);
+    const src = ref?.audio?.src;
+    if (typeof src !== 'string' || src.startsWith('/')) return fallback;
+    const audio = '/' + src.split('/').map(encodeURIComponent).join('/');
+    // Returning from history on the old plugin can reuse a verified link from this tab.
+    const key = baseKey + ':details:' + state.selected + ':' + cp.id + ':' + cp.audioUrl;
+    const details = (P.get('audio') === audio && P.get('details')) || sessionStorage.getItem(key);
+    if (details && /^\.video-kit\/review-data\/vk-review-data-[a-f0-9]{16}\.json$/.test(details)) {
+      const data = await vkFetch('/' + details, {cache:'no-store', signal:AbortSignal.timeout(4000)});
+      if (data.ok && (await data.json()).audio === src) {
+        sessionStorage.setItem(key, details);
+        return { audio, details };
+      }
+    }
+    return { audio, details:null };
+  } catch { return fallback; }
+}
+
+async function cutId() {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(page));
+  return [...new Uint8Array(digest).slice(0, 8)].map(x => x.toString(16).padStart(2,'0')).join('');
+}
+// A standalone copy can read CLI bindings without a notes API. It cannot serve historical trees.
+async function staticRound(): Promise<RoundState | null> {
+  const r = await vkFetch('/.video-kit/review-rounds/' + await cutId() + '.json', {cache:'no-store', signal:AbortSignal.timeout(4000)});
+  if (!r.ok) return null;
+  const file: { page: string; rounds: ReviewRound[] } = await r.json();
+  if (file.page !== page || !file.rounds?.length) return null;
+  const current = file.rounds.at(-1)!.id;
+  return { current, selected: Number(P.get('round') ?? current), history: file.rounds };
+}
+
+// Resolve before setting either src or mounting any consumer of the link (inspector, recorder, compare).
+const initialState = !blind || P.has('round') ? await readRound(P.get('round'), true).catch(() => null) : null;
+const playback = initialState ?? (P.has('round') ? await staticRound().catch(() => null) : null);
+const pastTree = playback && playback.selected !== playback.current ? playback.checkpoint ?? null : null;
+// Standalone and hand-written links without a round keep their original parameters.
+if (playback?.current || playback?.selected || (!playback && P.has('round'))) {
+  const media = playback && (playback.media ?? await olderMedia(playback));
+  const set = (name: string, value?: string | null) => value ? P.set(name, value) : P.delete(name);
+  set('audio', media?.audio);
+  set('details', media?.details);
+  if (media?.clock) for (const name of ['fps', 'outfps', 'speed', 'size', 'path'] as const) if (name in media.clock) set(name, media.clock[name]);
+  if (!media) $('warn').textContent = msg('round.noMedia');
+  else if (!media.details && media.audio) $('warn').textContent = msg('round.noDetails');
+  const url = new URL(location.href);
+  url.search = P.toString();
+  if (url.href !== location.href) window.history.replaceState(window.history.state, '', url);
+}
 const filmLink = new URL(location.href); filmLink.searchParams.set('view', 'film'); filmLink.searchParams.delete('panel');
 $('blind-link').href = filmLink.href;
 if (blind) {
   document.body.classList.add('film-only');
   $('side').hidden = true; $('blind-link').hidden = true; $('round-wrap').hidden = true;
 }
-const page = P.get('page') || '';                 // the project's own query (e.g. comp=film)
 const fps = Number(P.get('fps') || 0);            // page clock fps (0 = page default)
 let outfps = Number(P.get('outfps') || 0);        // frames per second of film time (≠ fps for sped-up cuts)
 const cutSpeed = fps && outfps ? outfps / fps : Number(P.get('speed')) || 1;
 const audioSrc = P.get('audio');
 let activeAudioSrc = audioSrc;
 const sizeHint = (P.get('size') || '').split('x').map(Number);
-const baseKey = 'vk-review:' + (projectKey ? projectKey + ':' : '') + location.pathname + '?' + page;
 const frame = $('frame'), audio = $('audio');
 $('project-cut').textContent = page;
 // render mode: the exact picture the renderer captures (no self-scaling, no page controls); ?mode=preview for the page's own preview
 const q = new URLSearchParams(page); if (P.get('mode') !== 'preview') q.set('render', '1'); if (fps) q.set('fps', String(fps)); q.set('t', P.get('t') || '0');
 q.set('review', '1');
-frame.src = (P.get('path') || '/') + '?' + q;
+frame.src = (pastTree?.url || P.get('path') || '/') + '?' + q;
 
 const ICON_PLAY = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.6 1.2v9.6L10.6 6z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 1.4h2.7v9.2H2.4zM6.9 1.4h2.7v9.2H6.9z"/></svg>';
@@ -114,7 +189,7 @@ const timebase = (d: Director) => ({ lead: d.lead || 0, sourceFps: d.fps, output
 // A configured soundtrack is the clock, including while buffering. Never silently run ahead.
 // Extension points for the recorder module: it reacts to playback, pauses and jumps without owning the clock.
 const hooks: Hooks = { tick: [], pause: [], seek: [], frame: [], draw: [], fit: [] };
-let compare: Comparison | null = null, stageCols = 1, pastTree: PastTree | null = null;   // the compare view (vk-review-compare.js); pictures side by side; a history round's own picture
+let compare: Comparison | null = null, stageCols = 1;   // the compare view (vk-review-compare.js)
 const extraTimeline: ExtraTimeline = window.extraTimeline = { tracks: [], version: 0 };   // lanes other modules add to the timeline drawer (the user's takes)
 const filmTime = () => !playing ? film0 : needsAudio() ? (audio.readyState >= 1 && !audio.seeking ? audio.currentTime : film0) : film0 + (performance.now() - wall0) / 1000 * rate;
 
@@ -314,7 +389,8 @@ function readLocal(): Note[] {
 }
 function navigateRound(id: number) {
   const url = new URL(location.href);
-  url.searchParams.set('round', String(id)); url.searchParams.set('t', String(cur));
+  url.searchParams.delete('audio'); url.searchParams.delete('details');
+  url.searchParams.set('round', String(id)); url.searchParams.set('t', D ? String(cur) : P.get('t') || '0');
   url.searchParams.set('panel', 'notes'); location.assign(url);
 }
 const roundName = (id: number) => id ? 'R' + id : msg('round.legacyNotes');
@@ -381,8 +457,7 @@ function showNotes(rows: Note[]) {
 async function readStaticRound(selected: number) {
   const catalog = await fetch('/.video-kit/review-catalog.json', {cache:'no-store'});
   if (!catalog.ok || !catalog.headers.get('content-type')?.includes('json')) return [];
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(page));
-  const cut = [...new Uint8Array(digest).slice(0, 8)].map(x => x.toString(16).padStart(2,'0')).join('');
+  const cut = await cutId();
   const files = (await catalog.json())[cut + '/r' + selected] || [];
   const groups = await Promise.all(files.map(async (name: string) => {
     const res = await fetch('/.video-kit/review-notes/' + name, {cache:'no-store'});
@@ -395,16 +470,9 @@ async function readStaticRound(selected: number) {
 async function refreshNotes(initial = false) {
   if (!initial && ((!shared && !legacyServer) || writing)) return;
   const request = ++refreshId;
-  const params = new URLSearchParams({page,schema:'2'});
-  if (!initial || P.has('round')) params.set('round', String(round));
   try {
-    const r = await vkFetch('/__vk/notes?' + params, {cache:'no-store'});
-    if (!r.ok) throw Error();
-    const result: {
-      current: number; selected: number; history: { id: number; at?: string }[]; notes: Note[]; schema: number;
-      checkpoint?: PastTree; previous?: { round: number; notes: ReviewNote[] };
-    } = await r.json();
-    if (!Array.isArray(result.history) || !Array.isArray(result.notes)) throw Error();
+    const result = initial ? initialState : await readRound(String(round));
+    if (!result || !Array.isArray(result.history) || !Array.isArray(result.notes)) throw Error();
     if (result.schema !== 2) {
       const files = await readStaticRound(result.selected);
       result.notes = files.concat(result.notes.filter(n => !files.some(other => sameNote(n, other))));
@@ -413,21 +481,16 @@ async function refreshNotes(initial = false) {
     shared = result.schema === 2; legacyServer = !shared; currentRound = result.current; round = result.selected; history = result.history;
     // Older pages cached shared records as well as browser-only drafts. Only offer
     // unsent drafts (no server creation time) for explicit recovery.
-    localOnly = readLocal().filter(n => !n.at && !result.notes.some(other => sameNote(n, other)));
-    // A history round is shown from the checkpoint taken when it opened, when there is one.
-    if (initial && round !== currentRound && result.checkpoint?.url && !pastTree) {
-      pastTree = result.checkpoint;
-      frame.src = pastTree.url + '?' + q;
-      if (pastTree.audioUrl && audioSrc) try { auditionSource(pastTree.audioUrl); } catch {}
-    }
+    const rows = result.notes;
+    localOnly = readLocal().filter(n => !n.at && !rows.some(other => sameNote(n, other)));
     showPrevious(result.previous);
     $('recover').hidden = !(shared || legacyServer) || (legacyServer && localOnly.every(n => n.role)) || !localOnly.length || round !== currentRound;
     $('recover').textContent = msg('notes.syncCount', localOnly.length);
-    const next = [...result.notes, ...localOnly].sort((a,b) => a.t - b.t);
+    const next = [...rows, ...localOnly].sort((a,b) => a.t - b.t);
     if (initial || JSON.stringify(next) !== JSON.stringify(notes) || (round !== currentRound && paneHasDelete())) showNotes(next);
   } catch {
     if (!initial) { say(msg('notes.retry')); return; }
-    currentRound = Math.max(round, Number(localStorage.getItem(baseKey + ':latest') || 0));
+    currentRound = Math.max(round, playback?.current ?? 0, Number(localStorage.getItem(baseKey + ':latest') || 0));
     if (!P.has('round')) round = currentRound;
     history = Array.from({length: Math.min(currentRound,1000)}, (_,i) => ({id:i+1}));
     showNotes(readLocal());
@@ -513,7 +576,6 @@ try {
     growNote();
   }
 } catch {}
-if (!blind) refreshNotes(true);
 window.setInterval(() => { if (!document.hidden) refreshNotes(); }, 3000);
 addEventListener('focus', () => refreshNotes());
 addEventListener('storage', e => { if (legacyServer) refreshNotes();
@@ -853,7 +915,7 @@ frame.onload = () => {
 // A dev server started before the kit had the probe answers with the page itself; the timeline then stays on plain cuts.
 async function loadProbe(win: Window) {
   try {
-    const r = await vkFetch('/__vk/probe-url', { cache: 'no-store' });
+    const r = await vkFetch((pastTree?.url || '/') + '__vk/probe-url', { cache: 'no-store' });
     if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) return;
     const { url } = await r.json();
     if (!url || frame.contentWindow !== win) return;
@@ -864,6 +926,7 @@ async function loadProbe(win: Window) {
     try { win.__reviewAuto ??= { ok: false, reason: msg('probe.failed') + (errorMessage(e)), problems: [] }; } catch {}
   }
 }
+if (!blind) refreshNotes(true);
 if (!blind) import('./vk-review-inspector.js').then(({ mountInspector }) => mountInspector({
   director: () => D, current: () => cur, total: () => total, fps: perSec,
   details: () => frame.contentWindow?.__reviewDetails,
@@ -872,7 +935,7 @@ if (!blind) import('./vk-review-inspector.js').then(({ mountInspector }) => moun
   canNote: () => readyForNotes && round === currentRound,
   seek: (t: number) => { pause(); seek(t); }, fit, tc,
   notes: () => notes, noteColor: reviewerColor,
-  dataUrl: P.get('details'), audioSrc, auditionSource, pageQuery: page, cutSpeed,
+  dataUrl: P.get('details'), audioSrc, auditionSource, pageQuery: page, frozen: !!pastTree, cutSpeed,
   extraTracks: () => extraTimeline.tracks, extraVersion: () => extraTimeline.version, clipActions: (c) => extraTimeline.actions?.(c) || [],
   range: () => (draftT !== null && draftTo !== null ? { a: draftT, b: draftTo } : rangeIn !== null ? { a: rangeIn, b: Math.max(rangeIn, cur) } : null),
 })).then((inspector) => {

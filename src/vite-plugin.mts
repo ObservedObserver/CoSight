@@ -1,4 +1,5 @@
 import { errorMessage, errorStatus, errorCode } from './scripts/lib/errors.mjs';
+import type { ReviewRound } from './types/review.js';
 import type { Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { msg, withReviewLanguage, UI_FILES } from './scripts/lib/i18n.mjs';
@@ -10,6 +11,7 @@ import { msg, withReviewLanguage, UI_FILES } from './scripts/lib/i18n.mjs';
  *   plugins: [react(), videoKit()],
  *
  * GET  /__vk/notes   → every note, as JSON
+ * GET  /__vk/round?page=…&round=N → playback resources without notes for a blind review
  * GET  /__vk/font/…  → the review page's Latin UI fonts, from the project's own @fontsource packages
  * POST /__vk/notes   { page, notes: [{ t, text, audio? }] } with action append/delete/new, scoped to the selected round
  * GET  /__vk/takes?page=…            → the cut's voice takes (recorded on the review page), with display waveforms
@@ -27,7 +29,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PROJECT_HEADER, projectId } from './scripts/lib/project-id.mjs';
 import { readNotes, applyNotes, withReviewLock } from './scripts/lib/review-notes.mjs';
 
-import { rounds, startRound } from './scripts/lib/review-rounds.mjs';
+import { legacyReviewMedia, rounds, startRound } from './scripts/lib/review-rounds.mjs';
 import { notesWithStatus } from './scripts/lib/review-status.mjs';
 import { loadConfig, deps } from './scripts/lib/core.mjs';
 import { KIT_DIR, kitPackage, locate } from './scripts/lib/env.mjs';
@@ -56,6 +58,29 @@ function jsonResponder(res: ServerResponse) {
         res.setHeader('cache-control', 'no-store');
         res.end(JSON.stringify(data));
     };
+}
+
+function roundCheckpoint(root: string, cp: ReturnType<typeof checkpointOf>) {
+    return cp && treesServable(root) ? { id: cp.id, url: TREE_PREFIX + cp.id + '/',
+        audioUrl: cp.ref.audio?.file ? '/.video-kit/checkpoints/' + cp.ref.audio.file.split('/').map(encodeURIComponent).join('/') : null } : undefined;
+}
+
+// Resolve once when opening a round, never while polling comments. The current film is live.
+// Without a servable tree, historical notes are shown over the live picture with no soundtrack.
+function roundPlayback(root: string, page: string, history: ReviewRound[], selected: number) {
+    const current = history.at(-1)?.id ?? 0;
+    const row = history.find(r => r.id === selected);
+    const cp = checkpointOf(root, page, selected);
+    const checkpoint = roundCheckpoint(root, cp);
+    let media = row?.media;
+    if (row && !media && (cp || selected === current)) {
+        const next = history.find(r => r.id > selected);
+        media = legacyReviewMedia(root, page, row, next, cp?.ref);
+    }
+    if (selected !== current) media = checkpoint ? { ...media, audio: checkpoint.audioUrl, details: media?.details ?? null } : undefined;
+    // A project may retain checkpoints longer than the bounded details cache.
+    if (media?.details && !fs.existsSync(path.join(root, media.details))) media = { ...media, details: null };
+    return { current, selected, checkpoint, media };
 }
 
 // The film page's own modules, read by convention for the review timeline (templates/vk-review-probe.js). A virtual
@@ -379,6 +404,17 @@ export default function videoKit(): Plugin {
                 next();
             });
             const root = server.config.root;
+            // Film-only links must not retrieve other reviewers' notes.
+            server.middlewares.use('/__vk/round', (req: IncomingMessage, res: ServerResponse) => {
+                const send = jsonResponder(res);
+                if (req.method !== 'GET') return send(405, { error: 'GET' });
+                try {
+                    const params = new URL(req.url || '/', 'http://localhost').searchParams;
+                    const page = params.get('page') ?? '';
+                    const history = rounds(root, page);
+                    send(200, roundPlayback(root, page, history, Number(params.get('round') ?? history.at(-1)?.id ?? 0)));
+                } catch (e) { send(500, { error: errorMessage(e) }); }
+            });
             server.middlewares.use('/__vk/notes', (req: IncomingMessage, res: ServerResponse) => {
                 const send = jsonResponder(res);
                 try {
@@ -391,10 +427,10 @@ export default function videoKit(): Plugin {
                         const selected = Number(url.searchParams.get('round') ?? current);
                         // The round before, with what the agent did about each point, for checking against the new picture.
                         const before = selected === current && current > 0 ? notesWithStatus(root, page, current - 1) : [];
-                        const cp = treesServable(root) ? checkpointOf(root, page, selected) : null;
-                        return send(200, { schema: 2, current, selected, history, notes: notesWithStatus(root, page, selected),
-                            ...(before.length && { previous: { round: current - 1, notes: before } }),
-                            ...(cp && { checkpoint: { id: cp.id, url: TREE_PREFIX + cp.id + '/', audioUrl: cp.ref.audio?.file ? '/.video-kit/checkpoints/' + cp.ref.audio.file.split('/').map(encodeURIComponent).join('/') : null } }) });
+                        const playback = url.searchParams.has('playback') ? roundPlayback(root, page, history, selected)
+                            : { current, selected, checkpoint: roundCheckpoint(root, checkpointOf(root, page, selected)) };
+                        return send(200, { schema: 2, ...playback, history, notes: notesWithStatus(root, page, selected),
+                            ...(before.length && { previous: { round: current - 1, notes: before } }) });
                     }
                     if (req.method !== 'POST') return send(405, { error: 'GET or POST' });
                     if (!isSameOrigin(req)) return send(403, { error: msg('api.origin') });
@@ -418,16 +454,19 @@ export default function videoKit(): Plugin {
                                 if (payload.action !== 'new') return applyNotes(root, payload);
                                 const { page, round } = payload;
                                 if (typeof page !== 'string') throw new Error('expected page');
-                                if (round !== (rounds(root, page).at(-1)?.id ?? 0)) throw jsonError(409, msg('api.ended'));
-                                const next = startRound(root, page, null, true);
+                                const history = rounds(root, page);
+                                if (round !== (history.at(-1)?.id ?? 0)) throw jsonError(409, msg('api.ended'));
+                                const media = roundPlayback(root, page, history, round).media;
+                                const next = startRound(root, page, null, true, media);
                                 // freeze what the new round reviews, as `vk review` does, so the round after can be compared with it
                                 try {
                                     let audio = null;
-                                    if (typeof payload.audio === 'string') {
-                                        const pathname = decodeURIComponent(new URL(payload.audio, 'http://localhost').pathname);
+                                    const source = media ? media.audio : payload.audio;
+                                    if (typeof source === 'string') {
+                                        const pathname = decodeURIComponent(new URL(source, 'http://localhost').pathname);
                                         audio = pathname.startsWith('/@fs/') ? pathname.slice(4) : path.join(root, pathname);
                                     }
-                                    createCheckpoint(root, { page, round: next, audio });
+                                    if (loadConfig({ project: root }).checkpoints !== false) createCheckpoint(root, { page, round: next, audio });
                                 } catch (e) { console.warn(msg('api.freeze') + errorMessage(e)); }
                                 return { current: next };
                             });

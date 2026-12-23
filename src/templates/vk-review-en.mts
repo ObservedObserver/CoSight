@@ -470,6 +470,8 @@ export default {
     "audio.request": "Audio request failed (HTTP {0}). Check the file path.",
     "round.view": "Viewing {0} notes (read-only).",
     "round.frozen": "Picture and audio from the start of {0}.",
+    "round.noMedia": "Cannot verify the picture and audio for this round. Audio is off. Reopen the link from vk review.",
+    "round.noDetails": "Audio details unavailable for this round. Run vk review again.",
     "round.noSnapshot": "Showing the current film instead of {0}.",
     "round.confirmText": "Starting R{0} will make {1} notes read-only.",
     "notes.savedTo": "Saved to project · R{0} · Space to resume",

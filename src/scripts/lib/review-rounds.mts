@@ -1,9 +1,11 @@
-import type { ReviewRound } from '../../types/review.js';
+import type { CheckpointRef } from '../../types/comparison.js';
+import type { ReviewMedia, ReviewRound, ReviewData } from '../../types/review.js';
 import type { ProjectConfig } from '../../types/project.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { sha, writeJsonAtomic } from './core.mjs';
+import { reviewDataName } from './review-data.mjs';
+import { loadConfig, readJson, sha, writeJsonAtomic } from './core.mjs';
 import { matchingMix } from './mix-editor.mjs';
 
 function roundFile(root: string, page: string) {
@@ -13,12 +15,19 @@ export function rounds(root: string, page: string): ReviewRound[] {
     const file = roundFile(root, page);
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).rounds : [];
 }
-export function startRound(root: string, page: string, fingerprint: string | null, force = false) {
+export function startRound(root: string, page: string, fingerprint: string | null, force = false, media?: ReviewMedia) {
     const history = rounds(root, page);
     const last = history.at(-1);
-    if (last && !force && last.fingerprint === fingerprint) return last.id;
-    const id = (last?.id || 0) + 1;
-    history.push({ id, at: new Date().toISOString(), fingerprint: fingerprint ?? last?.fingerprint ?? null });
+    const reuse = last && !force && last.fingerprint === fingerprint;
+    const id = reuse ? last.id : (last?.id || 0) + 1;
+    // Reopening an unchanged legacy round fills in its binding without changing the note IDs or date.
+    if (reuse) {
+        if (!media) return id;
+        last.media = media;
+    } else {
+        media ??= fingerprint === null ? last?.media : undefined;
+        history.push({ id, at: new Date().toISOString(), fingerprint: fingerprint ?? last?.fingerprint ?? null, ...(media && { media }) });
+    }
     const file = roundFile(root, page);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     writeJsonAtomic(file, { page, rounds: history });
@@ -44,4 +53,34 @@ export function reviewFingerprint(cfg: ProjectConfig, audio: string | null) {
         hash.update(JSON.stringify([gains.voiceDb || 0, gains.musicDb || 0]));
     }
     return hash.update(JSON.stringify([cfg.speed, cfg.fps, cfg.size])).digest('hex');
+}
+
+export function reviewAudioUrl(root: string, audio: string) {
+    const rel = path.relative(root, audio);
+    const enc = (p: string) => p.split(path.sep).map(encodeURIComponent).join('/');
+    return rel.startsWith('..') ? `/@fs${enc(audio)}` : `/${enc(rel)}`;
+}
+
+// Old round records have a fingerprint but no URL parameters. A checkpoint names the original
+// mix. Without one we can only recover the live cut, and only if it still has that fingerprint.
+export function legacyReviewMedia(root: string, page: string, row: ReviewRound, next?: ReviewRound, ref?: CheckpointRef): ReviewMedia | undefined {
+    const cfg = loadConfig({ project: root, query: page });
+    const dir = '.video-kit/review-data/';
+    // Old detail files were overwritten when a mix name was reused. Reject later generations.
+    const matches = (data: ReviewData | null, audio: string | null) => data?.version === 1 &&
+        data.audio === (audio ? path.relative(root, audio) : null) && (!next || data.generatedAt < next.at);
+    if (ref) {
+        const audio = ref.audio ? path.resolve(root, ref.audio.src) : null;
+        const details = dir + reviewDataName(cfg, audio);
+        const data = readJson<ReviewData>(path.join(root, details));
+        return { audio: audio && reviewAudioUrl(root, audio), details: matches(data, audio) ? details : null };
+    }
+    if (!row.fingerprint || !fs.existsSync(path.join(root, dir))) return;
+    for (const name of fs.readdirSync(path.join(root, dir))) {
+        if (!/^vk-review-data-[a-f0-9]{16}\.json$/.test(name)) continue;
+        const data = readJson<ReviewData>(path.join(root, dir, name));
+        const audio = data?.audio ? path.resolve(root, data.audio) : null;
+        if (name !== reviewDataName(cfg, audio) || !matches(data, audio) || (audio && !fs.existsSync(audio))) continue;
+        if (reviewFingerprint(cfg, audio) === row.fingerprint) return { audio: audio && reviewAudioUrl(root, audio), details: dir + name };
+    }
 }

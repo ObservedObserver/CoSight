@@ -42,6 +42,7 @@ export interface InspectorApi extends Player {
     dataUrl: string | null;
     auditionSource(src: string): void;
     pageQuery: string;
+    frozen: boolean;
     cutSpeed: number;
     extraTracks(): Track[];
     extraVersion(): number;

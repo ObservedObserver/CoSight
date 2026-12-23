@@ -789,7 +789,8 @@ export function mountInspector(api: InspectorApi) {
     let rememberedOpen = true;
     try { rememberedOpen = localStorage.getItem(DRAWER_KEY) !== '0'; } catch {}
     setDrawer(rememberedOpen || Number(new URLSearchParams(location.search).get('span')) > 0, false);
-    loadAudio(); loadStems(); loadThumbs();
+    loadAudio(); loadStems();
+    if (!api.frozen) loadThumbs(); // Filmstrips describe the live project only.
     let seenNotes: DraftNote[] | null = null;
     const timer = window.setInterval(() => {
         if (api.director() && (api.director() !== seenDirector || api.details() !== seenDetails || api.error() !== seenError || !mounted || api.extraVersion?.() !== seenExtra || api.auto?.() !== seenAuto)) rebuild();
