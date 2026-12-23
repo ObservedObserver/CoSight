@@ -31,6 +31,31 @@ node tests/run.mjs i18n review-ui
 - The installation test needs network access and Chromium. It checks both a local link and an npm tarball, including TypeScript compilation, dependency selection and `vk doctor`.
 - The two `accept-*.mjs` scripts below run on real projects. The standard suite skips them.
 
+## Sign the macOS result
+
+CI tests Linux on Node 20.11.1 and 22 for every push and pull request. macOS runs there only without a valid result signed on a trusted Mac. [Proof CI](https://github.com/ObservedObserver/proof-ci) makes and checks the signature. `.proof-ci.json` lists the trusted keys, the exact Node version and the command, `sh tests/clean-check.sh`. CI runs the same script on Node 22 when it has to test macOS itself.
+
+Commit your work, then sign the last commit right before pushing. This fetches `main`, runs the full check in a temporary clean copy and adds one `Proof-CI` line to the commit message. It takes about six minutes, needs port 4699 and runs once at a time per machine. Sign before you tag or branch from the commit, because signing gives it a new ID.
+
+```sh
+npm run sign
+git push
+```
+
+GitHub runs macOS in these cases:
+
+- The final files have no signed result. A pull request needs it on its last commit. A push to `main` can carry it on any of its commits.
+- `main` moved after signing. Update the branch and sign again before pushing.
+- The signature is more than 24 hours old when the job starts.
+- The push changes `.proof-ci.json` or anything in `.github/workflows` or `.github/actions`.
+- The pull request comes from a fork.
+
+Signed results cover macOS on the Node version in the policy. To run everything on GitHub, including macOS on Node 20.11.1 and 22, start the `test` workflow by hand with `gh workflow run test`. Do this before publishing to npm.
+
+To set up a trusted Mac, install the Proof CI command from [its v0.3.0 tag](https://github.com/ObservedObserver/proof-ci#add-proof-ci-to-another-project). Run `proof-ci install macos --manual` once in the clone. If the key or Node version is new, it prints an entry to add to `.proof-ci.json`. Merge that first, then repeat the command. After any change to `.proof-ci.json` reaches `main`, review it and run the command again in every trusted clone. `--manual` leaves Git hooks alone, so ordinary commits stay fast. Keep the private key in `~/.proof-ci/signing.pem` on that machine and only sign code you trust.
+
+`.github/workflows/verify-push.mjs` extends the pull request rules to direct pushes and merges, using Proof CI's own code at the pinned revision.
+
 ## Pick a test
 
 | Test | What it checks |
