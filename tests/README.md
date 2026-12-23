@@ -110,7 +110,7 @@ A page opened with `?review=1` can supply `window.__reviewDetails` with a title,
 ## Verify notes and comparisons
 
 - `node tests/test-note-anchors.mjs` records playhead context with M, ranges with I/O, narration labels and regions with B. It checks coordinates, text and component names, CLI replies, polling, navigation to previous results and read-only history. Add `--node-only` to check storage, validation, ID conflicts and replies without a browser.
-- `node tests/test-trees.mjs` checks frozen copies, round-specific mixes and pruning per cut. Add `--browser` to check old frames, assets and preview server eviction.
+- `node tests/test-trees.mjs` checks frozen copies, round-specific mixes, that `vk review` keeps every round and that only `--prune --rounds N` deletes versions. Add `--browser` to check old frames, assets and preview server eviction.
 - `node tests/test-diff.mjs` checks shot alignment, image and subtitle changes and previous notes using synthetic frames. Add `--browser` to compare two review rounds, including color, text, duration, identical versions and cache hits. The suite enables browser coverage for both `trees` and `diff`.
 - `node tests/test-compare-ui.mjs` builds two fixture rounds and checks progress, frame synchronization in four views, changes, replies, historical frames and audio. It checks that shortcuts, recording and region selection work after leaving comparison mode. The exit code counts failed assertions.
 

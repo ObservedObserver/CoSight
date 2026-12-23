@@ -22,8 +22,8 @@ import path from 'node:path';
 import { renderGuard } from './resources.mjs';
 import { deps, launch, readJson, sha, writeJsonAtomic } from './core.mjs';
 import { alignShots, buildHunks, checkNotes, filmDuration, persistentBand, pictureChanges, structureChanges, toA, PICTURE, type PicturePass } from './diff.mjs';
-import { FP_H, FP_RATE, FP_W, fpKey, loadFingerprint, readStructure, recapture, saveFingerprint, scanFilm } from './fingerprint.mjs';
-import { checkpointDir, checkpointOf, compareTrees, readCheckpoint, treeFiles } from './trees.mjs';
+import { FP_H, FP_RATE, FP_W, fpKey, loadFingerprint, pruneFingerprints, readStructure, recapture, saveFingerprint, scanFilm } from './fingerprint.mjs';
+import { checkpointDir, checkpointOf, compareTrees, keepRecentRounds, listCheckpoints, pruneTreeCaches, readCheckpoint, treeFiles } from './trees.mjs';
 import { TREE_PREFIX, serveTree, treesServable } from './tree-server.mjs';
 
 export const DIFF_VERSION = 4;
@@ -300,6 +300,12 @@ export function pruneDiffs(cfg: ProjectConfig) {
         if (m && !(readCheckpoint(cfg.dir, m[1]) && readCheckpoint(cfg.dir, m[2]))) { fs.rmSync(path.join(dir, name), { force: true }); n++; }
     }
     return n;
+}
+
+/** Delete what can be worked out again for versions outside the recent rounds. The versions themselves stay. */
+export function pruneVersionCaches(cfg: ProjectConfig) {
+    const recent = new Set(listCheckpoints(cfg.dir).filter(keepRecentRounds(cfg.dir)).map(cp => cp.id));
+    return { fingerprints: pruneFingerprints(cfg.dir, recent), caches: pruneTreeCaches(cfg.dir, recent), diffs: pruneDiffs(cfg) };
 }
 
 // Recognize only diagnostics from older caches. Keep file names and project errors intact.

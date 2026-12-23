@@ -7,7 +7,7 @@ import type { CliArgs } from '../types/project.js';
  *   temp    .parts-* folders, *.partial.mp4, unfinished kit segments (leftovers of renders that stopped)
  *   cache   kit segment caches (out/**\/.vk); the next render of that cut starts from scratch
  *   stills  stills* folders under out/
- *   versions  checkpoints, fingerprints, diffs and Vite caches; prints where to run vk checkpoint --prune
+ *   versions  checkpoints, fingerprints, diffs and Vite caches; deletes nothing, prints where to run vk checkpoint --prune
  * Finished videos, audio and sources are never deleted by this command.
  */
 import fs from 'node:fs';
@@ -99,7 +99,7 @@ export default async function disk(args: CliArgs) {
     const kinds = String(args.prune).split(',');
     if (kinds.includes('versions')) {
         const projects = new Set(found.versions.map(x => path.dirname(path.dirname(x.p))));
-        console.log('Run vk checkpoint --prune in each project directory' + [...projects].map(p => '\n  ' + p).join(''));
+        console.log('vk checkpoint --prune clears caches and keeps every saved version. --rounds N also deletes older versions for good. Run it in' + [...projects].map(p => '\n  ' + p).join(''));
         if (kinds.length === 1) return;
     }
     let doomed = kinds.flatMap((k) => {

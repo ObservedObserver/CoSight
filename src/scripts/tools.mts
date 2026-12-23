@@ -22,9 +22,8 @@ import { readTakes, readAllTakes, decideTake, purgeDiscarded, takeFile, takesDir
 import { reviewAudioUrl, rounds, startRound, reviewFingerprint } from './lib/review-rounds.mjs';
 import { STATUSES, readStatus, resolveNote } from './lib/review-status.mjs';
 import { readThumbs, startThumbs } from './lib/review-thumbs.mjs';
-import { checkpointOf, createCheckpoint, keepRecentRounds, listCheckpoints, pruneCheckpoints } from './lib/trees.mjs';
-import { pruneFingerprints } from './lib/fingerprint.mjs';
-import { pruneDiffs, startDiff } from './lib/diff-job.mjs';
+import { checkpointOf, createCheckpoint } from './lib/trees.mjs';
+import { pruneVersionCaches, startDiff } from './lib/diff-job.mjs';
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -84,12 +83,10 @@ export async function review(args: CliArgs) {
             if (!frozen) {
                 createCheckpoint(cfg.dir, { page, round: roundId, audio: audioPath });
                 frozen = true;
-                pruneCheckpoints(cfg.dir, keepRecentRounds(cfg.dir));
-                pruneFingerprints(cfg.dir, new Set(listCheckpoints(cfg.dir).map(cp => cp.id)));
-                pruneDiffs(cfg);
+                pruneVersionCaches(cfg);
             }
         } catch (e) {
-            console.error(frozen ? 'note: could not clean up old checkpoints and comparisons: ' + errorMessage(e) : `note: no checkpoint for this round (${errorMessage(e)}). The next round cannot compare against it.`);
+            console.error(frozen ? 'note: could not clean up the caches of older rounds: ' + errorMessage(e) : `note: no checkpoint for this round (${errorMessage(e)}). The next round cannot compare against it.`);
         }
     }
     if (args.blind) q.set('view', 'film');

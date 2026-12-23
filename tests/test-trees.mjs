@@ -1,5 +1,5 @@
 // Checkpoint contents, round references and disk retention. Add --browser for the tree host.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -125,6 +125,56 @@ function largeAsset() {
         { distinct: versions[0].id !== versions[1].id, bytes }, { distinct: true, bytes: [1, 2] });
 }
 
+const vk = (root, ...args) => spawnSync(process.execPath, [path.join(import.meta.dirname, '../scripts/vk.mjs'), ...args, '--project', root], { encoding: 'utf8' });
+
+// Every review round stays openable; only what can be rebuilt goes.
+function reviewKeepsRounds() {
+    const root = project('keeps-rounds'), state = path.join(root, '.video-kit'), page = 'cut=full';
+    const audio = path.join(root, 'out/mix.wav');
+    const caches = id => [path.join(state, 'fingerprints', id + '-0.bin'), path.join(state, 'vite-cache', id), path.join(state, 'vite-cache', id + '-cli')];
+    const ids = [], details = [], failures = [];
+    const old = new Date(Date.now() - 2 * 86400e3);
+    write(path.join(root, 'src/revision'), 'manual');
+    const manual = createCheckpoint(root).id;
+    const manifest = path.join(checkpointsDir(root), manual + '.json');
+    write(manifest, fs.readFileSync(manifest, 'utf8').replace(/"at": ?"[^"]+"/g, '"at":"2026-01-01T00:00:00.000Z"'));
+    for (let n = 1; n <= 12; n++) {
+        write(path.join(root, 'src/revision'), 'round ' + n);
+        write(audio, 'mix ' + n);
+        const r = vk(root, 'review', '--query', page, '--audio', audio, '--no-thumbs', '--no-diff');
+        const url = r.stdout.match(/https?:\S+/)?.[0];
+        if (r.status || !url) { failures.push(r.stderr || r.stdout); continue; }
+        details.push(new URL(url).searchParams.get('details'));
+        const id = checkpointOf(root, page, n)?.id;
+        ids.push(id);
+        for (const [i, file] of caches(id).entries()) {
+            if (i) write(path.join(file, 'deps'), 'cache'); else write(file, 'cache');
+            // R1's cache was used a moment ago: its page may still be open
+            if (n > 1) fs.utimesSync(file, old, old);
+        }
+    }
+    equal('twelve rounds open without an error', failures, []);
+    equal('vk review keeps every round’s source', ids.map(id => fs.readFileSync(path.join(checkpointsDir(root), id, 'src/revision'), 'utf8')),
+        ids.map((_, i) => 'round ' + (i + 1)));
+    equal('vk review keeps every round’s mix', ids.map((_, i) => fs.readFileSync(path.join(checkpointsDir(root), checkpointOf(root, page, i + 1).ref.audio.file), 'utf8')),
+        ids.map((_, i) => 'mix ' + (i + 1)));
+    ok('vk review keeps every round’s track details', details.length === 12 && details.every(f => f && fs.existsSync(path.join(root, f))));
+    ok('vk review keeps an old manual checkpoint', listCheckpoints(root).some(cp => cp.id === manual && cp.at.startsWith('2026-01-01')));
+    // The caches of R12 were written after the last cleanup, so R10 to R12 are the recent rounds.
+    const left = i => ids.filter(id => fs.existsSync(caches(id)[i])).map(id => ids.indexOf(id) + 1);
+    equal('fingerprints stay for the last three rounds only', left(0), [10, 11, 12]);
+    equal('dependency caches stay for the last three rounds and the one just used', [left(1), left(2)], [[1, 10, 11, 12], [1, 10, 11, 12]]);
+
+    const count = () => listCheckpoints(root).length;
+    const plain = vk(root, 'checkpoint', '--prune');
+    ok('checkpoint --prune alone deletes no version', plain.status === 0 && count() === 13, plain.stdout + plain.stderr);
+    const wrong = [['--rounds'], ['--rounds', '0'], ['--rounds', 'all'], ['--rounds', '2.5'], ['--rounds=']].map(a => vk(root, 'checkpoint', '--prune', ...a).status);
+    ok('--rounds without a usable number is an error and deletes nothing', wrong.every(s => s === 1) && count() === 13, `${wrong}, ${count()} left`);
+    const asked = vk(root, 'checkpoint', '--prune', '--rounds', '2');
+    ok('checkpoint --prune --rounds 2 deletes the rest', asked.status === 0 &&
+        isDeepStrictEqual(listCheckpoints(root).map(cp => cp.id).sort(), ids.slice(-2).sort()), asked.stdout + asked.stderr);
+}
+
 function retention() {
     const root = project('retention'), state = path.join(root, '.video-kit'), cps = checkpointsDir(root);
     const audio = path.join(root, 'out/mix.wav');
@@ -161,8 +211,8 @@ function retention() {
     const pairs = [[a[0], a[1]], [a[1], b[0]], [a[3], a[4]]];
     const diffs = pairs.map(([older, newer]) => path.join(state, 'diffs', `${older}__${newer}__${cutKey(cfg)}.json`));
     for (const file of diffs) write(file, '{}');
-    // The CLI composes pruneCheckpoints, pruneFingerprints and pruneDiffs.
-    execFileSync(process.execPath, [path.join(import.meta.dirname, '../scripts/vk.mjs'), 'checkpoint', '--project', root, '--prune']);
+    // The CLI composes pruneCheckpoints and pruneVersionCaches.
+    execFileSync(process.execPath, [path.join(import.meta.dirname, '../scripts/vk.mjs'), 'checkpoint', '--project', root, '--prune', '--rounds', '3']);
     ok('prune removes dead trees, manifests, fingerprints and both Vite caches only',
         dead.every(id => artifacts(id).every(file => !fs.existsSync(file))) &&
         alive.every(id => artifacts(id).every(file => fs.existsSync(file))));
@@ -268,7 +318,7 @@ async function browserTrees() {
 }
 
 try {
-    const suites = [contents, rounds, largeAsset, retention];
+    const suites = [contents, rounds, largeAsset, reviewKeepsRounds, retention];
     if (process.argv.includes('--browser')) suites.push(browserTrees);
     for (const suite of suites) {
         try { await suite(); } catch (e) { ok(suite.name, false, e.stack); }

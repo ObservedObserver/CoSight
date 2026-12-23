@@ -78,7 +78,7 @@ function roundPlayback(root: string, page: string, history: ReviewRound[], selec
         media = legacyReviewMedia(root, page, row, next, cp?.ref);
     }
     if (selected !== current) media = checkpoint ? { ...media, audio: checkpoint.audioUrl, details: media?.details ?? null } : undefined;
-    // A project may retain checkpoints longer than the bounded details cache.
+    // Older versions of the kit deleted all but the ten latest details files.
     if (media?.details && !fs.existsSync(path.join(root, media.details))) media = { ...media, details: null };
     return { current, selected, checkpoint, media };
 }

@@ -178,8 +178,8 @@ export function createCheckpoint(root: string, { page = null, round = null, audi
 }
 
 /**
- * Delete checkpoints nobody needs: `keep(meta)` decides. Media files no remaining checkpoint names go too.
- * Returns the ids removed. (Retention policy lives with the caller, see keepRecentRounds.)
+ * Delete checkpoints for good: `keep(meta)` decides. Media files no remaining checkpoint names go too.
+ * Returns the ids removed. Only on an explicit request: a deleted version cannot be made again.
  */
 export function pruneCheckpoints(root: string, keep: (cp: Checkpoint) => boolean) {
     const removed: string[] = [];
@@ -197,7 +197,24 @@ export function pruneCheckpoints(root: string, keep: (cp: Checkpoint) => boolean
     return removed;
 }
 
-/** The default policy: per cut, the checkpoints of its last `rounds` rounds; plus manual ones younger than `days`. */
+/**
+ * Delete the dependency caches of versions outside `keep`; Vite rebuilds one when its version is opened again.
+ * One opened in the last day stays: a review page may still be showing that version. Returns how many went.
+ */
+export function pruneTreeCaches(root: string, keep: Set<string>) {
+    const dir = path.join(root, '.video-kit', 'vite-cache');
+    if (!fs.existsSync(dir)) return 0;
+    let n = 0;
+    for (const name of fs.readdirSync(dir)) {
+        const id = name.replace(/-cli$/, '');
+        if (!TREE_ID.test(id) || keep.has(id) || Date.now() - fs.statSync(path.join(dir, name)).mtimeMs < 86400e3) continue;
+        fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+        n++;
+    }
+    return n;
+}
+
+/** The recent versions: per cut, the checkpoints of its last `rounds` rounds; plus manual ones younger than `days`. */
 export function keepRecentRounds(root: string, { rounds = 3, days = 14 } = {}) {
     const all = listCheckpoints(root);
     const latest = new Map<string, number>();   // page → highest round seen

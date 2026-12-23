@@ -61,7 +61,7 @@ For offline review import a JSON file with `vk notes --import feedback.json`. Us
 - `vk takes` lists recorded narration. Listen before deciding. Use `vk takes --decide ID --as merged` only for accepted material. `vk takes --place ID --out out/voice.wav` creates a timed track. Preserve the original recordings. Ask before permanent deletion.
 - `vk measure FILE` checks loudness. `vk loudness in.wav --target -16 --tp -1.5 --out out/mix.wav` is an example, not a universal target. `vk mux v.mp4 a.wav --out out/combined.mp4` replaces audio.
 - A draft, preview or request to see changes does not authorize final export. When the user explicitly asks for the finished file, record their actual words with `vk stage export --by "…"`. Run `vk render --profile final` with the chosen audio and cut, then check `vk sheet FILE.mp4`. Approval lasts at most 12 hours. Return to draft before further edits.
-- `vk checkpoint --list` shows saved versions. `vk disk` reports storage. Leave user data, caches and recordings in place unless cleanup is authorized. Stop a detached server that you started with `vk dev --stop` when the review ends.
+- `vk checkpoint --list` shows saved versions. Every review round keeps its source and mix. `vk disk` reports storage. `vk checkpoint --prune` clears the caches of older rounds and keeps every version. Adding `--rounds N` deletes all but the last N rounds of each cut, and they cannot be restored: run it only when the user asks for that. Leave user data, caches and recordings in place unless cleanup is authorized. Stop a detached server that you started with `vk dev --stop` when the review ends.
 
 ## Resource limits
 

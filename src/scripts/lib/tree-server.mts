@@ -77,6 +77,9 @@ export async function createTreeServer({ root, dir, base = '/', port = null, htt
     const configFile = configOf(root);
     if (!configFile) throw new Error(msg('tree.config'));
     const vite = await viteOf(root);
+    const cache = path.join(root, '.video-kit', 'vite-cache', path.basename(dir) + (port ? '-cli' : ''));
+    fs.mkdirSync(cache, { recursive: true });
+    fs.utimesSync(cache, new Date(), new Date());   // in use now: pruneTreeCaches leaves it
     return vite.createServer({
         configFile,
         root: dir,
@@ -84,7 +87,7 @@ export async function createTreeServer({ root, dir, base = '/', port = null, htt
         // A dependency cache per tree and per kind of server: two servers optimising into one folder invalidate each
         // other's files ("Outdated Optimize Dep"), and the cache all projects' own servers share is left alone. The
         // node_modules in the path keeps the React plugin from transforming the bundled dependencies as project code.
-        cacheDir: path.join(root, '.video-kit', 'vite-cache', path.basename(dir) + (port ? '-cli' : ''), 'node_modules', '.vite'),
+        cacheDir: path.join(cache, 'node_modules', '.vite'),
         appType: 'spa',
         clearScreen: false,
         logLevel: 'error',
