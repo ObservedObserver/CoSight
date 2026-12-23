@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "repository": "ObservedObserver/CoSight",
+  "checks": {
+    "macos": {
+      "command": "sh tests/clean-check.sh",
+      "maxAgeSeconds": 86400,
+      "publicKeys": [
+        "MCowBQYDK2VwAyEAcPF8yqBFgHz-JmNoyf1WQWqTnLnIpLWY98g3hXv8O6E"
+      ],
+      "environments": [
+        {
+          "platform": "darwin",
+          "arch": "arm64",
+          "node": "24.14.0"
+        }
+      ],
+      "allowTreeReceipts": true
+    }
+  }
+}

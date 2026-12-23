@@ -50,6 +50,7 @@
     "prepare": "npm run build",
     "pretest": "npm run build",
     "test": "node tests/run.mjs",
+    "sign": "sh tests/sign.sh",
     "doctor": "node scripts/vk.mjs doctor"
   },
   "dependencies": {
