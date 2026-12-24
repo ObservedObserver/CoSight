@@ -27,14 +27,19 @@ export interface DraftNote extends Anchor {
     text: string;
     audio?: string;
     role?: string;
+    /** When the reviewer last changed the saved note (ISO). Absent while it is as first written. */
+    edited?: string;
 }
-export interface Resolution { status: string; by: string; at: string; reply?: string }
+/** `rev` is the `edited` stamp of the note it answers ('' when unedited). An answer to older wording no longer counts. */
+export interface Resolution { status: string; by: string; at: string; reply?: string; rev?: string }
 export interface ReviewNote extends DraftNote {
     id: string;
     page: string;
     round: number;
     at: string;
     resolution?: Resolution;
+    /** The answer given before the note was edited; the note is open again. */
+    superseded?: Resolution;
 }
 export interface ReviewMedia {
     audio: string | null;
@@ -42,14 +47,26 @@ export interface ReviewMedia {
     /** `speed` is absent from rounds recorded before it was stored. */
     clock?: { fps: string | null; outfps: string | null; speed?: string | null; size: string | null; path: string | null };
 }
-export interface ReviewRound { id: number; at: string; fingerprint: string | null; media?: ReviewMedia }
+/** `cleared`: opened by `vk notes --clear`, so what the round before left unanswered was put away on purpose. */
+export interface ReviewRound { id: number; at: string; fingerprint: string | null; media?: ReviewMedia; cleared?: true }
+/**
+ * Why a change to the notes was refused, as `code` beside `error` in the response. A 409 without one comes from a server
+ * that does not know the action: every other conflict is named.
+ * stale: changed since `seen` · gone: deleted · round: its round has ended · locked: another writer is busy, try again ·
+ * used: the ID belongs to a different note · owner: an agent's note, which the page cannot edit
+ */
+export type NoteErrorCode = 'stale' | 'gone' | 'round' | 'locked' | 'used' | 'owner';
 export interface NoteUpdate {
     page: string;
     round: number;
     role?: string;
-    action: 'append' | 'delete';
+    action: 'append' | 'delete' | 'update';
     notes?: DraftNote[];
     id?: string;
+    /** update: the whole note as it should read now. */
+    note?: DraftNote;
+    /** update, and optionally delete: the `edited` stamp the reviewer was looking at ('' when unedited); another tab's change wins with a 409. */
+    seen?: string;
 }
 export interface Caption { start: number; end: number; text: string }
 export interface Prompter { source: string; sourceKey?: string; lines: Caption[] }

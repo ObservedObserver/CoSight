@@ -67,6 +67,9 @@ To set up a trusted Mac, install the Proof CI command from [its v0.3.0 tag](http
 | `snapshot` | Reuses the live cache and verifies that later edits to code, public assets or broken modules stay out of the snapshot. |
 | `review` | Detects blank shots and page errors, saves project notes and reads them with `vk notes`. |
 | `review-ui` | Checks note timing, keyboard controls, round prompts, loading, search and layout. |
+| `review-notes-ui` | Edits notes in place against current and older servers, with changes from other tabs. Covers half-written notes across rounds and reloads, proposals that follow their wording, slow and failing saves, and notes kept in the browser. Checks shared moments, filters, note stepping, scrolling to the open note, the clip tag and independent viewing. |
+| `change-summary` | Checks how a diff becomes the rows of the Changes tab: splitting by shot and chapter, matching notes, and stating only what the diff shows. Runs without a browser. |
+| `review-panels` | Checks the Changes and Script tabs: the summary, change order, version buttons, following playback, the recorder, saved takes and the caption fallback. |
 | `review-authors` | Checks reviewer identities and note storage through the review API. |
 | `mix-editor` | Uses two test tones to check switching at the current time, unsaved previews, persistence, conflicting saves, proxy volume, cut isolation and restoring the original mix. |
 | `voice-takes` | Validates WAV files, actual durations, covered script lines, discard and restore, agent decisions, purging and cut isolation. Runs without a browser. |
@@ -110,7 +113,7 @@ A page opened with `?review=1` can supply `window.__reviewDetails` with a title,
 ## Verify notes and comparisons
 
 - `node tests/test-note-anchors.mjs` records playhead context with M, ranges with I/O, narration labels and regions with B. It checks coordinates, text and component names, CLI replies, polling, navigation to previous results and read-only history. Add `--node-only` to check storage, validation, ID conflicts and replies without a browser.
-- `node tests/test-trees.mjs` checks frozen copies, round-specific mixes and pruning per cut. Add `--browser` to check old frames, assets and preview server eviction.
+- `node tests/test-trees.mjs` checks frozen copies, round-specific mixes, that `vk review` keeps every round and that only `--prune --rounds N` deletes versions. Add `--browser` to check old frames, assets and preview server eviction.
 - `node tests/test-diff.mjs` checks shot alignment, image and subtitle changes and previous notes using synthetic frames. Add `--browser` to compare two review rounds, including color, text, duration, identical versions and cache hits. The suite enables browser coverage for both `trees` and `diff`.
 - `node tests/test-compare-ui.mjs` builds two fixture rounds and checks progress, frame synchronization in four views, changes, replies, historical frames and audio. It checks that shortcuts, recording and region selection work after leaving comparison mode. The exit code counts failed assertions.
 

@@ -8,7 +8,7 @@ Given the same inputs, a frame must look the same every time. Set `pure` only if
 
 ## What a comparison can detect
 
-The review page saves notes with their positions and proposed edits. The agent edits the source and records a reply for each note. A checkpoint captures the project source and the mix for that round. Each round also records its mix, audio details and playback clock, so switching rounds loads the sound that belongs to the picture. If the page cannot verify that record, it turns the audio off and asks for a fresh link.
+The review page saves notes with their positions and proposed edits. The agent edits the source and records a reply for each note. A checkpoint captures the project source and the mix for that round. It stays until someone deletes it with `vk checkpoint --prune --rounds N`. Opening a new round only clears the frame fingerprints and dependency caches of rounds before the last three, which are rebuilt when needed. Each round also records its mix, audio details and playback clock, so switching rounds loads the sound that belongs to the picture. If the page cannot verify that record, it turns the audio off and asks for a fresh link.
 
 CoSight compares shot timing, chapters, subtitles, narration and rendered frames. It aligns shots by ID where possible, so moving an unchanged shot need not flag every frame that follows. The default scan samples five frames per second and can miss a brief flash. Image and video regions use a wider tolerance for decoding noise. For a precise check, inspect the relevant frame with `vk stills`.
 

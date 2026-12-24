@@ -15,7 +15,7 @@ export function rounds(root: string, page: string): ReviewRound[] {
     const file = roundFile(root, page);
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).rounds : [];
 }
-export function startRound(root: string, page: string, fingerprint: string | null, force = false, media?: ReviewMedia) {
+export function startRound(root: string, page: string, fingerprint: string | null, force = false, media?: ReviewMedia, cleared = false) {
     const history = rounds(root, page);
     const last = history.at(-1);
     const reuse = last && !force && last.fingerprint === fingerprint;
@@ -26,7 +26,7 @@ export function startRound(root: string, page: string, fingerprint: string | nul
         last.media = media;
     } else {
         media ??= fingerprint === null ? last?.media : undefined;
-        history.push({ id, at: new Date().toISOString(), fingerprint: fingerprint ?? last?.fingerprint ?? null, ...(media && { media }) });
+        history.push({ id, at: new Date().toISOString(), fingerprint: fingerprint ?? last?.fingerprint ?? null, ...(media && { media }), ...(cleared && { cleared }) });
     }
     const file = roundFile(root, page);
     fs.mkdirSync(path.dirname(file), { recursive: true });

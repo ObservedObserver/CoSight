@@ -7,7 +7,6 @@ import { createRequire } from 'node:module';
 import { viteOf } from '../scripts/lib/project-vite.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify, isDeepStrictEqual } from 'node:util';
-import { tc } from '../scripts/lib/core.mjs';
 import { useBrowsers } from '../scripts/lib/env.mjs';
 
 const fixture = path.join(import.meta.dirname, 'fixture');
@@ -78,7 +77,7 @@ async function focusPicture(page, id = 'frame', fraction = 0.8) {
 }
 async function scrub(page, t) {
     const r = await boxOf(page, 'track');
-    const x = seconds => r.x + 7 + seconds / 12 * (r.width - 14);
+    const x = seconds => r.x + seconds / 12 * r.width;
     const y = r.y + r.height / 2;
     await page.mouse.move(x(2), y); await page.mouse.down();
     await page.mouse.move(x(t), y, { steps: 6 }); await page.mouse.up();
@@ -136,12 +135,12 @@ async function coldDiff(page, url, vk) {
         if (first.status === 'building') await page.waitForFunction(() => window.__vkCompare?.state().status === 'building');
         const label = await toggle.textContent();
         ok('building shows a disabled button with the reported progress', first.status === 'building' && first.progress > 0 &&
-            await toggle.isVisible() && await toggle.isDisabled() && /正在.*R1.*比对/.test(label) &&
+            await toggle.isVisible() && await toggle.isDisabled() && /正在.*第 1 轮.*比对/.test(label) &&
             label.includes(Math.round(first.progress * 100) + '%'), { first: first.status, progress: first.progress, label });
         const diff = JSON.parse((await job).stdout);
         await page.waitForFunction(() => window.__vkCompare?.state().status === 'ready', null, { timeout: 30000 });
         ok('the same R2 document enables comparison with the real hunk count', await toggle.isEnabled() &&
-            await toggle.isVisible() && /和上一轮 R1 对比/.test(await toggle.innerText()) &&
+            await toggle.isVisible() && /和第 1 轮对比/.test(await toggle.innerText()) &&
             await toggle.locator('.n').innerText() === String(diff.hunks.length) &&
             await page.evaluate(() => performance.timeOrigin) === documentStart);
         return diff;
@@ -155,60 +154,50 @@ async function layerChecks(page, diff) {
         status: 'ready', pair: { round: 1 }, diff: { ...diff, layers: { band: { hunks: [band], checks: {} } } },
     } }), { times: 1 });
     await page.evaluate(() => window.__vkCompare.reload());
-    await openDetails(page, 'cmp-panel');
-    const clips = () => page.evaluate(() => window.extraTimeline.tracks.find(t => t.kind === 'diff').clips.map(c => c.id));
-    ok('local changes are the initial comparison layer', isDeepStrictEqual(await clips(), ['h1', 'h2']));
+    await page.waitForFunction(() => document.querySelector('.cmp-layers [data-layer="band"]'));
+    await page.click('#changes-tab');
+    const rows = async () => (await state(page)).changes;
+    ok('local changes are the initial comparison layer', isDeepStrictEqual(await rows(), ['h1', 'h2']));
     await page.click('.cmp-layers [data-layer="band"]');
-    ok('switching layers updates the drawer and scrubber together', isDeepStrictEqual(await clips(), ['band-h1']) &&
-        isDeepStrictEqual(await scrubberMarks(page), [true, true, true]));
+    ok('switching layers updates the list and the axis together', isDeepStrictEqual(await rows(), ['band-h1']) &&
+        isDeepStrictEqual(await axisMarks(page), [true, true, true]));
     await page.click('.cmp-layers [data-layer="local"]');
-    ok('returning to local changes restores the gap', isDeepStrictEqual(await clips(), ['h1','h2']) &&
-        isDeepStrictEqual(await scrubberMarks(page), [true, false, true]));
+    ok('returning to local changes restores the gap', isDeepStrictEqual(await rows(), ['h1', 'h2']) &&
+        isDeepStrictEqual(await axisMarks(page), [true, false, true]));
     await page.evaluate(() => window.__vkCompare.reload());
 }
 async function panel(page, hunks) {
     await page.click('#cmp-toggle');
     await page.waitForFunction(() => window.__vkCompare.state().oldReady);
     ok('comparison opens the controls', await page.locator('#cmp-row').isVisible());
-    await openDetails(page, 'cmp-panel');
-    const items = page.locator('#cmp-panel .cmp-item[data-hunk]');
+    ok('and the list of changes', await page.locator('#cmp-pane').isVisible() && await page.locator('#changes-tab em').innerText() === String(hunks.length) &&
+        (await page.locator('#cmp-pane h2').innerText()).includes(hunks.length + ' 处'), await page.locator('#cmp-pane h2').innerText());
+    const items = page.locator('#cmp-pane .cmp-item[data-hunk]');
     ok('one sidebar entry per change', isDeepStrictEqual(await items.evaluateAll(els => els.map(el => el.dataset.hunk)), hunks.map(h => h.id)));
     for (const h of hunks) {
-        const item = page.locator('#cmp-panel .cmp-item[data-hunk="' + h.id + '"]');
-        await item.click();
+        const item = page.locator('#cmp-pane .cmp-item[data-hunk="' + h.id + '"]');
+        await item.locator('.cmp-go').click();
         ok('click seeks to ' + h.id + ' at its listed time and type', await time(page) === h.b[0] &&
-            (await item.locator('.k').innerText()).includes('画面') && await item.locator('.t').innerText() === tc(h.b[0]));
+            (await item.locator('.k').innerText()).includes('画面') && await item.locator('.t').innerText() === '0:' + String(h.b[0]).padStart(2, '0'));
     }
     const inside = items.nth(0), outside = items.nth(1);
     ok('the in-scope sidebar entry identifies the corresponding note', await inside.evaluate((el, n) =>
         [el.innerText, ...Array.from(el.querySelectorAll('[title], [aria-label], a'), x => [x.title, x.ariaLabel, x.hash].join(' '))]
             .some(s => s.includes(n.text) || s.includes(n.id) || s.includes(n.id.slice(0, 6))), notes[0]), await inside.innerText());
-    ok('the unrequested edit is immediately under its own heading with the out-of-scope badge',
-        await outside.evaluate(el => el.previousElementSibling?.matches('.cmp-group') &&
-            el.previousElementSibling.textContent === '意见之外的改动') && await outside.locator('.out').innerText() === '意见之外' &&
-        await inside.locator('.out').count() === 0);
+    ok('the unrequested edit says that nobody asked for it, and the summary counts it', await outside.locator('.out').innerText() === '不在上一轮的意见里' &&
+        await inside.locator('.out').count() === 0 && await page.locator('.cmp-head .out').innerText() === '1 处不在上一轮的意见里');
 
-    // The scrubber is a canvas. Sample the lower mark at both edited times and in the quiet gap.
-    await scrub(page, 1);
-    const marks = await scrubberMarks(page);
-    ok('the timeline marks both change spans and leaves their gap clear', isDeepStrictEqual(marks, [true, false, true]), marks);
-    // the drawer remembers whether it was open: open it if it is not, and leave it as it was found
-    const drawerWasOpen = await page.locator('#timeline-toggle').getAttribute('aria-expanded') === 'true';
-    if (!drawerWasOpen) await page.click('#timeline-toggle');
-    const lane = page.locator('#lane-labels .lane-label').filter({ hasText: 'R1 → 现在' });
-    await lane.waitFor();
-    ok('the assembly timeline lists both change points', await lane.locator('small').innerText() === '2 个');
-    if (!drawerWasOpen) await page.click('#timeline-toggle');
+    const marks = await axisMarks(page);
+    ok('the axis marks both change spans and leaves their gap clear', isDeepStrictEqual(marks, [true, false, true]), marks);
+    await page.locator('#axis-changes .axis-change').first().click();
+    ok('a mark on the axis opens its change', await time(page) === hunks[0].b[0] && (await state(page)).selected === hunks[0].id);
 }
-function scrubberMarks(page) {
-    return page.locator('#tl').evaluate((canvas, times) => {
-        const g = canvas.getContext('2d'), w = canvas.clientWidth, h = canvas.clientHeight;
-        return times.map(t => {
-            const x = Math.round((7 + t / 12 * (w - 14)) * canvas.width / w);
-            const y = Math.round((Math.round(h / 2) + 8) * canvas.height / h);
-            const [r, green, b, a] = g.getImageData(x, y, 1, 1).data;
-            return a > 0 && r > green && green > b;
-        });
+/** Whether a change is marked at each edited time and in the quiet gap between them. */
+function axisMarks(page) {
+    return page.evaluate(times => {
+        const track = document.getElementById('track').getBoundingClientRect();
+        const marks = [...document.querySelectorAll('#axis-changes .axis-change')].map(e => e.getBoundingClientRect());
+        return times.map(t => { const x = track.left + t / 12 * track.width; return marks.some(m => m.left <= x && m.right >= x); });
     }, [4.5, 7.5, 10.5]);
 }
 
@@ -299,7 +288,7 @@ async function modeChecks(page) {
 
 async function navigation(page, [first, last]) {
     const key = k => page.keyboard.press(k);
-    await page.click('#cmp-panel [data-hunk="' + first.id + '"]');
+    await page.click('#cmp-pane [data-hunk="' + first.id + '"] .cmp-go');
     await focusPicture(page, 'frame-old');
     await key('Shift+n');
     ok('Shift+N at the first change reports the front boundary', await time(page) === first.b[0] && await page.locator('#copied').isVisible() &&
@@ -326,7 +315,7 @@ async function navigation(page, [first, last]) {
         await quiet.waitForFunction(() => window.__vkCompare?.state().status === 'ready' && !document.getElementById('cmp-toggle').disabled);
         await quiet.click('#cmp-toggle');
         await quiet.waitForFunction(() => window.__vkCompare.state().oldReady);
-        await quiet.click('#cmp-panel [data-hunk="' + first.id + '"]');
+        await quiet.click('#cmp-pane [data-hunk="' + first.id + '"] .cmp-go');
         await focusPicture(quiet);
         await quiet.keyboard.press('l');
         await quiet.keyboard.press('Space');
@@ -341,6 +330,7 @@ async function navigation(page, [first, last]) {
 }
 async function watchAndNote(page, first) {
     await page.click('#cmp-toggle');
+    await page.click('#notes-tab');
     await openDetails(page, 'prev-round');
     const rows = notes.map(n => page.locator('#prev-list .prev-row[data-note="' + n.id + '"]'));
     const watch = rows[0].locator('button.cmp-watch');
@@ -383,6 +373,18 @@ async function watchAndNote(page, first) {
         Math.round(note.t * 30) === pinnedFrame && (await state(page)).on, { pinned, pinnedFrame, note });
 }
 
+async function answerChecks(page, vk) {
+    const row = page.locator('#prev-list .prev-row[data-note="' + notes[1].id + '"]');
+    const answer = async (...args) => { await vk('notes', '--resolve', notes[1].id, '--as', ...args); await page.evaluate(() => dispatchEvent(new Event('focus'))); };
+    await answer('declined', '--reply', '位置不动');
+    await row.locator('.res-declined').waitFor({ state: 'attached' });
+    await row.locator('.cmp-silent').waitFor({ state: 'detached' });
+    ok('an answer changed to declined no longer says 没看到变化, and comparison stays on', (await state(page)).on);
+    await answer('done');
+    await row.locator('.cmp-silent').waitFor({ state: 'attached' });
+    ok('changed back to done, it says so again', await row.locator('.cmp-silent').textContent() === '没看到变化');
+}
+
 async function offChecks(page) {
     for (const mode of ['side', 'wipe']) {
         await page.click('#cmp-row [data-mode="' + mode + '"]');
@@ -398,10 +400,10 @@ async function offChecks(page) {
             !await page.locator('#box .cmp-region, #cmp-divider, #cmp-wait, #box .cmp-badge').count(), clean);
         if (mode === 'side') await page.click('#cmp-toggle');
     }
-    const marks = await scrubberMarks(page);
+    const marks = await axisMarks(page);
     // spec 4.2.9: the marks of the change points stay (dimmed) when the view is off: they are the way back in
-    ok('the scrubber keeps the change marks after closing', isDeepStrictEqual(marks, [true, false, true]), marks);
-    ok('closing clears the current change highlight', !await page.locator('#cmp-panel .cmp-item.cur').count());
+    ok('the axis keeps the change marks after closing', isDeepStrictEqual(marks, [true, false, true]), marks);
+    ok('closing clears the current change highlight', !await page.locator('#cmp-pane .cmp-item.cur').count());
     await focusPicture(page);
     const before = await time(page), s = await state(page), message = await page.locator('#copied').textContent();
     const received = await page.locator('#frame').evaluateHandle(el => {
@@ -432,7 +434,6 @@ async function offChecks(page) {
     await page.keyboard.press('t');
     ok('T toggles the assembly timeline', await page.locator('#assembly-grid').isVisible() === !wasOpen);
     if (wasOpen) await page.keyboard.press('t');
-    ok('the timeline keeps the lane of change points after closing', await page.locator('#lane-labels .lane-label').filter({ hasText: 'R1 → 现在' }).count() === 1);
     await page.keyboard.press('t');
     if (wasOpen) await page.keyboard.press('t');
 
@@ -450,7 +451,7 @@ async function offChecks(page) {
     await page.locator('#rec-badge').waitFor();
     await page.waitForFunction(() => Number(document.querySelector('#time-cur').textContent.split(':')[1]) > 3.2);
     await page.keyboard.press('r');
-    await page.locator('#takes .take[data-id]').waitFor();
+    await page.locator('#takes .take[data-id]').waitFor({ state: 'attached' });
     const takes = await json(origin + '/__vk/takes?page=');
     ok('R records and saves a take after comparison closes', takes.takes.length === 1 && takes.takes[0].end > takes.takes[0].start, takes.takes[0]);
 }
@@ -477,7 +478,7 @@ async function historyChecks(page, url, root) {
     let shot = await picture(page, 'frame');
     ok('the historical link loads R1’s own film and banner', r1.searchParams.get('round') === '1' &&
         (await page.getAttribute('#frame', 'src')).startsWith(checkpoint.url) && shot.color === 'rgb(0, 170, 0)' &&
-        shot.text.startsWith('shot b ') && (await banner.innerText()).includes('画面和声音是 R1 开始时的'), shot);
+        shot.text.startsWith('shot b ') && (await banner.innerText()).includes('画面和声音是第 1 轮开始时的'), shot);
     await page.waitForFunction(() => document.getElementById('audio').readyState >= 2);
     ok('R1 selects its frozen mix', await page.locator('#audio').evaluate(e => new URL(e.currentSrc).pathname) === checkpoint.audioUrl);
 
@@ -499,7 +500,7 @@ async function historyChecks(page, url, root) {
     await loaded(false);
     shot = await picture(page, 'frame');
     ok('without a checkpoint R1 uses the current film and the original warning', shot.color === 'rgb(170, 0, 0)' &&
-        shot.text.startsWith('revised shot b ') && (await banner.innerText()).includes('画面是当前工程，不是 R1 当时的画面'), shot);
+        shot.text.startsWith('revised shot b ') && (await banner.innerText()).includes('画面是当前工程，不是第 1 轮当时的画面'), shot);
 }
 
 async function run() {
@@ -559,6 +560,7 @@ async function run() {
             await modeChecks(page);
             await navigation(page, diff.hunks);
             await watchAndNote(page, diff.hunks[0]);
+            await answerChecks(page, vk);
             await offChecks(page);
         } catch (e) { ok('R2 interactions', false, e.stack); }
         await historyChecks(page, url, root);

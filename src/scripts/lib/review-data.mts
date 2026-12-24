@@ -185,12 +185,7 @@ export async function buildReviewData(cfg: ProjectConfig, audioPath: string | nu
     fs.mkdirSync(dir, { recursive: true });
     const target = path.join(dir, filename);
     writeJsonAtomic(target, data);
-    // Retain recent snapshots for active tabs while preventing unbounded accumulation.
-    const old = fs.readdirSync(dir)
-        .filter(name => /^vk-review-data-[a-f0-9]{16}\.json$/.test(name) && name !== filename)
-        .map(name => ({ file: path.join(dir, name), mtime: fs.statSync(path.join(dir, name), { throwIfNoEntry: false })?.mtimeMs ?? 0 }))
-        .sort((a, b) => b.mtime - a.mtime);
-    for (const entry of old.slice(9)) fs.rmSync(entry.file, { force: true });
+    // Kept for good, like the round's checkpoint: a few dozen KB each, and an old round cannot rebuild its own.
     return `.video-kit/review-data/${filename}`;
 }
 

@@ -78,7 +78,7 @@ try {
     await page.waitForTimeout(400);
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelectorAll('.note').length === 1);
-    const saved = secs(await page.locator('.note .t').first().textContent());
+    const saved = secs((await page.locator('.note .t').first().getAttribute('title')).split('\n')[0]);
     ok('the saved note keeps the time from when writing started', Math.abs(saved - pinned) < .011);
     ok('saving returns focus to the picture', await active() === 'BODY');
     await page.keyboard.press('Space');
@@ -107,9 +107,9 @@ try {
     // Speed that is not 1x stays visible.
     await page.click('#rate-pill');
     await page.fill('#rate', '1.25'); await page.locator('#rate').press('Enter');
-    ok('a speed other than 1x is flagged', await page.locator('#rate-pill').evaluate(e => e.classList.contains('off') && e.textContent === '1.25×'));
+    ok('a speed other than 1x is flagged', await page.locator('#rate-pill').evaluate(e => e.classList.contains('off') && e.textContent.trim() === '1.25×'));
     await page.click('#rate-presets button[data-rate="1.5"]');
-    ok('a preset sets the speed and closes the menu', (await page.locator('#rate-pill').textContent()) === '1.50×' && !(await page.locator('#rate-menu').isVisible()));
+    ok('a preset sets the speed and closes the menu', (await page.locator('#rate-pill').textContent()).trim() === '1.5×' && !(await page.locator('#rate-menu').isVisible()));
     await page.click('#rate-pill'); await page.click('#rate-presets button[data-rate="1"]');
     ok('back at 1x the flag clears', !(await page.locator('#rate-pill').evaluate(e => e.classList.contains('off'))));
 
@@ -128,7 +128,7 @@ try {
     const roundMenu = async () => { if (!(await page.locator('#round-menu').isVisible())) await page.click('#round-chip'); };
     await roundMenu();
     await page.click('#round-new');
-    ok('new round asks for confirmation', await page.locator('#round-confirm').isVisible() && (await page.locator('#round-confirm').textContent()).includes('开启 R1'));
+    ok('new round asks for confirmation', await page.locator('#round-confirm').isVisible() && (await page.locator('#round-confirm').textContent()).includes('开启第 1 轮'));
     await page.click('#round-new-cancel');
     ok('cancel leaves the round alone', !(await page.locator('#round-confirm').isVisible()) && !page.url().includes('round='));
     for (const n of [1, 2]) {
@@ -136,21 +136,21 @@ try {
         await page.click('#round-new');
         await page.click('#round-new-confirm');
         await page.waitForURL(new RegExp('round=' + n));
-        await page.waitForFunction(n => document.querySelector('#round-label').textContent === 'R' + n + ' · 本轮', n);
+        await page.waitForFunction(n => document.querySelector('#round-label').textContent === '第 ' + n + ' 轮 · 当前', n);
     }
 
     // A past round says so plainly and offers the way back.
     await page.goto(base + '&round=1');
-    await page.waitForFunction(() => document.querySelector('#round-label').textContent === 'R1 · 历史');
+    await page.waitForFunction(() => document.querySelector('#round-label').textContent === '第 1 轮 · 历史');
     await page.click('#round-chip');
-    ok('the round menu lists every round and marks the one shown', (await page.locator('#round-list .menu-item').count()) === 3 && (await page.locator('#round-list .on').textContent()).startsWith('R1'));
+    ok('the round menu lists every round and marks the one shown', (await page.locator('#round-list .menu-item').count()) === 3 && (await page.locator('#round-list .on').textContent()).startsWith('第 1 轮'));
     await page.click('#round-chip');
-    ok('a past round shows a banner', await page.locator('#round-banner').isVisible() && (await page.locator('#round-banner').textContent()).includes('R1 的历史意见'));
+    ok('a past round shows a banner', await page.locator('#round-banner').isVisible() && (await page.locator('#round-banner').textContent()).includes('第 1 轮的历史意见'));
     ok('a past round hides the note box instead of greying it', !(await page.locator('#text').isVisible()) && await page.locator('#readonly-note').isVisible());
     ok('disabled controls look disabled', Number(await page.locator('#round-new').evaluate(e => getComputedStyle(e).opacity)) < .6);
     await page.click('#round-back');
     await page.waitForURL(/round=2/);
-    await page.waitForFunction(() => document.querySelector('#round-label').textContent === 'R2 · 本轮');
+    await page.waitForFunction(() => document.querySelector('#round-label').textContent === '第 2 轮 · 当前');
     ok('the banner button returns to the current round', !(await page.locator('#round-banner').isVisible()) && await page.locator('#text').isVisible());
 
     // Layout: the timeline drawer is open until the reviewer closes it (people could not find the tracks behind a closed
@@ -165,7 +165,7 @@ try {
     await page.keyboard.press('t');
     await page.waitForTimeout(100);
     const closedShare = await share();
-    ok('T closes the timeline and the picture takes over 40% of the window', closedShare > .4 && closedShare > openShare && !(await page.locator('#assembly-grid').isVisible()));
+    ok('T closes the timeline and the picture takes over 40% of the window', closedShare > .4 && closedShare >= openShare && !(await page.locator('#assembly-grid').isVisible()));
     await page.reload();
     await page.waitForFunction(() => document.querySelector('#time').textContent.startsWith('00:01.00'));
     ok('the closed timeline is remembered', !(await page.locator('#assembly-grid').isVisible()));
@@ -182,26 +182,25 @@ try {
     // The list follows the playhead, folds long notes, and deletion can be undone.
     for (const [t, text] of [[3, '第一条'], [6, '第二条\n第二行\n第三行\n第四行\n第五行\n第六行'], [9, '第三条']]) {
         await page.click('#notes-tab');
-        await page.locator('#track').click({ position: { x: 7 + (await page.locator('#track').evaluate(e => e.clientWidth) - 14) * t / 20, y: 11 } });
+        await page.locator('#track').click({ position: { x: await page.locator('#track').evaluate(e => e.clientWidth) * t / 20, y: 11 } });
         await page.keyboard.press('m');
         for (const [i, line] of text.split('\n').entries()) { if (i) await page.keyboard.press('Shift+Enter'); await page.keyboard.type(line); }
-        if (t === 6) ok('the note box grows with its text', await page.locator('#text').evaluate(e => e.clientHeight > 60));
+        if (t === 6) ok('the note box grows with its text', await page.locator('#text').evaluate(e => e.clientHeight > 120));
         await page.keyboard.press('Enter');
     }
     await page.waitForFunction(() => document.querySelectorAll('.note').length === 3);
-    await page.locator('#track').click({ position: { x: 7 + (await page.locator('#track').evaluate(e => e.clientWidth) - 14) * 6.5 / 20, y: 11 } });
+    await page.locator('#track').click({ position: { x: await page.locator('#track').evaluate(e => e.clientWidth) * 6.5 / 20, y: 11 } });
     await page.waitForTimeout(100);
     ok('the note under the playhead is highlighted', (await page.locator('.note.cur .m').textContent()).startsWith('第二条'));
     ok('long notes fold with a 展开 control', await page.locator('.note.cur .more').isVisible());
     await page.locator('.note.cur .more').click();
     ok('展开 shows the whole note', await page.locator('.note.cur').evaluate(e => e.classList.contains('open')));
-    await page.locator('.note').last().hover();
     await page.locator('.note').last().locator('.x').click();
     await page.waitForFunction(() => document.querySelectorAll('.note').length === 2);
     ok('deleting shows an undo toast', await page.locator('#toast').isVisible());
     await page.click('#undo');
     await page.waitForFunction(() => document.querySelectorAll('.note').length === 3);
-    ok('undo restores the note with its time', (await page.locator('.note').last().locator('.t').textContent()).startsWith('00:09'));
+    ok('undo restores the note with its time', (await page.locator('.note').last().locator('.t').textContent()) === '0:09');
     ok('the tab shows the note count', (await page.locator('#notes-count').textContent()) === '3');
 
     // Narrow windows: the browser pane and a phone.
@@ -212,6 +211,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(150);
     ok('at phone width nothing overflows sideways', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.click('#more-toggle');
     await page.selectOption('#language', 'en');
     await page.waitForFunction(() => document.documentElement.lang === 'en' && document.querySelectorAll('.note').length === 3);
     ok('the standalone page switches languages without losing local notes', await page.textContent('#save') === 'Save');

@@ -1,7 +1,9 @@
 import type { CliArgs } from '../types/project.js';
 /**
  * vk diff [--round N] [--a cp-… --b cp-…] [--json] [--force]     what changed between two versions of the film
- * vk checkpoint [--list] [--reason "…"] [--prune]                freeze the project as it is now / list / clean up
+ * vk checkpoint [--list] [--reason "…"]                          freeze the project as it is now / list
+ * vk checkpoint --prune [--rounds N]                             clear the caches of older rounds; with --rounds, also
+ *                                                                delete all but the last N rounds of each cut for good
  *
  * With no arguments, `vk diff` compares the current review round with the round before it: the checkpoint each round's
  * review link was made from (lib/trees.mjs). It prints one line per change point with the film time, what kind of
@@ -12,8 +14,7 @@ import type { CliArgs } from '../types/project.js';
  * 12-minute film, cached per checkpoint). Exit code 0 whatever it finds; 1 when it cannot compare.
  */
 import { loadConfig, tc } from './lib/core.mjs';
-import { computeDiff, pruneDiffs, roundPair, withNotes } from './lib/diff-job.mjs';
-import { pruneFingerprints } from './lib/fingerprint.mjs';
+import { computeDiff, pruneVersionCaches, roundPair, withNotes } from './lib/diff-job.mjs';
 import { rounds } from './lib/review-rounds.mjs';
 import { STATUSES, notesWithStatus } from './lib/review-status.mjs';
 import { createCheckpoint, keepRecentRounds, listCheckpoints, pruneCheckpoints, readCheckpoint } from './lib/trees.mjs';
@@ -79,10 +80,14 @@ export default async function diff(args: CliArgs) {
 export async function checkpoint(args: CliArgs) {
     const cfg = loadConfig(args);
     if (args.prune) {
-        const removed = pruneCheckpoints(cfg.dir, keepRecentRounds(cfg.dir, { rounds: Number(args.rounds ?? 3) }));
-        const alive = new Set(listCheckpoints(cfg.dir).map((c) => c.id));
-        const fps = pruneFingerprints(cfg.dir, alive), diffs = pruneDiffs(cfg);
-        return console.log(`checkpoint: removed ${removed.length} checkpoints, ${fps} fingerprints and ${diffs} comparisons. Remaining: ${alive.size}`);
+        let removed = 0;
+        if (args.rounds !== undefined) {
+            if (!/^[1-9]\d*$/.test(String(args.rounds))) throw new Error('--rounds needs the number of rounds to keep, 1 or more. Nothing was deleted');
+            removed = pruneCheckpoints(cfg.dir, keepRecentRounds(cfg.dir, { rounds: Number(args.rounds) })).length;
+        }
+        const { fingerprints, caches, diffs } = pruneVersionCaches(cfg);
+        return console.log(`checkpoint: removed ${removed} checkpoints, ${fingerprints} fingerprints, ${caches} dependency caches and ${diffs} comparisons. Checkpoints left: ${listCheckpoints(cfg.dir).length}`
+            + (args.rounds === undefined ? '\n  --rounds N also deletes all but the last N rounds of each cut. They cannot be restored' : ''));
     }
     if (args.list) {
         const all = listCheckpoints(cfg.dir);

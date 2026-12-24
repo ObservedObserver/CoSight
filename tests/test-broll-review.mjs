@@ -88,6 +88,8 @@ try {
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await page.locator('#time-cur').filter({ hasText: '00:04.00' }).waitFor();
+    assert.ok(await page.locator('#notes-pane').isVisible(), 'picking a clip must not take the notes away');
+    await page.click('#inspect-tab');
     assert.match(await detail.innerText(), /broll\/desk/);
     const sourceRows = detail.locator('.detail-pair:visible').filter({ hasText: 'src/scenes/c1_desk.tsx · DeskBroll' });
     assert.deepEqual(await sourceRows.locator('span:first-child').allInnerTexts(), ['Implementation']);
@@ -106,10 +108,11 @@ try {
     await page.click('#note-on-clip');
     await page.fill('#text', 'Shorter');
     await page.keyboard.press('Enter');
+    await page.click('#notes-tab');
     const target = page.locator('.note .anchor').getByText('Target: B-roll · desk', { exact: true });
     await target.waitFor();
     assert.match(await target.getAttribute('title'), /broll\/desk/);
-    assert.match(await page.locator('.note .anchor').innerText(), /Voice desk/);
+    assert.match(await page.locator('.note .about').getAttribute('title'), /Voice desk/);
     const [note] = readNotes(root);
     assert.equal(note.ctx.target.ref, 'broll/desk');
     assert.equal(note.ctx.target.role, 'broll');
@@ -118,8 +121,10 @@ try {
     await hits.click();
     await page.keyboard.press('Shift+ArrowRight');
     await page.locator('#time-cur').filter({ hasText: '00:05.00' }).waitFor();
+    await page.click('#inspect-tab');
     await detail.getByRole('button', { name: 'End to playhead' }).click();
     await page.locator('#text').press('Enter');
+    await page.click('#notes-tab');
     await page.locator('.note').nth(1).waitFor();
     const proposal = readNotes(root).find(n => n.edit);
     assert.equal(proposal.edit.track, 'broll');
@@ -129,9 +134,11 @@ try {
     assert.match(listing, /Timing · B-roll broll\/desk/);
     await input.fill('track:voice l2');
     await hits.click();
+    await page.click('#inspect-tab');
     await page.click('#note-on-clip');
     await page.fill('#text', 'Check the second line');
     await page.keyboard.press('Enter');
+    await page.click('#notes-tab');
     const voiceTarget = page.locator('.note .anchor').getByTitle(/voice\/l2/);
     await voiceTarget.waitFor();
     assert.equal(await voiceTarget.innerText(), 'Target: Also here');
@@ -176,9 +183,11 @@ try {
     await page.locator('#round-info').filter({ hasText: 'Notes are saved in the project' }).waitFor({ state: 'attached' });
     await input.fill('track:broll desk');
     await hits.click();
+    await page.click('#inspect-tab');
     await page.click('#note-on-clip');
     await page.fill('#text', 'Only the desk insert');
     await page.keyboard.press('Enter');
+    await page.click('#notes-tab');
     await page.locator('.note').filter({ hasText: 'Only the desk insert' }).waitFor();
     const scoped = readNotes(root).find(n => n.text === 'Only the desk insert');
     assert.equal(scoped.ctx.target.idScope, 'track');

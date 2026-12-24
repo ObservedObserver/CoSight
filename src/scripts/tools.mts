@@ -1,11 +1,11 @@
 import { errorMessage } from './lib/errors.mjs';
-import type { TimeChange, ReviewNote, Take } from '../types/review.js';
+import type { TimeChange, Resolution, ReviewNote, Take } from '../types/review.js';
 import type { CliArgs, ProjectConfig } from '../types/project.js';
 import { sameAnchor, sourceFpsFor } from '../templates/vk-timeline.mjs';
 import { UI_FILES } from './lib/i18n.mjs';
 /**
  * vk review [--audio out/mix.wav] [--t 12]   write vk-review.html into the project and print its URL
- * vk notes [--clear]                         the notes the user saved on the review page (--clear archives them)
+ * vk notes [--clear]                         the notes of this round, and what the round before left unanswered (--clear archives this round)
  * vk takes [--all] [--decide id --as merged|rejected|pending --note "…"] [--place id,… --out f.wav] [--purge]
  *                                            the voice takes the user recorded on the review page
  * vk bench [--t 30] [--frames 40] [--save]   time 1, 3 and 5 pages, recommend (and save) a worker count
@@ -20,11 +20,10 @@ import { buildReviewData } from './lib/review-data.mjs';
 import { readTakes, readAllTakes, decideTake, purgeDiscarded, takeFile, takesDir } from './lib/voice-takes.mjs';
 
 import { reviewAudioUrl, rounds, startRound, reviewFingerprint } from './lib/review-rounds.mjs';
-import { STATUSES, readStatus, resolveNote } from './lib/review-status.mjs';
+import { STATUSES, resolveNote, unansweredBefore, withAnswers } from './lib/review-status.mjs';
 import { readThumbs, startThumbs } from './lib/review-thumbs.mjs';
-import { checkpointOf, createCheckpoint, keepRecentRounds, listCheckpoints, pruneCheckpoints } from './lib/trees.mjs';
-import { pruneFingerprints } from './lib/fingerprint.mjs';
-import { pruneDiffs, startDiff } from './lib/diff-job.mjs';
+import { checkpointOf, createCheckpoint } from './lib/trees.mjs';
+import { pruneVersionCaches, startDiff } from './lib/diff-job.mjs';
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -74,7 +73,11 @@ export async function review(args: CliArgs) {
     const fingerprint = reviewFingerprint(cfg, audioPath);
     const media = { audio: q.get('audio'), details: q.get('details'),
         clock: { fps: q.get('fps'), outfps: q.get('outfps'), speed: q.get('speed'), size: q.get('size'), path: q.get('path') } };
+    const before = rounds(cfg.dir, page).at(-1)?.id ?? 0;
     const roundId = await withReviewLock(cfg.dir, () => startRound(cfg.dir, page, fingerprint, !!args['new-round'], media));
+    // The user may have written or edited a note while the agent was working on the others.
+    const left = roundId > before && !args.blind ? unansweredBefore(cfg.dir, page).length : 0;
+    if (left) console.error(`note: ${left} note${left === 1 ? '' : 's'} from R${roundId - 1} ${left === 1 ? 'is' : 'are'} unanswered. vk notes lists ${left === 1 ? 'it' : 'them'}.`);
     q.set('round', String(roundId));
     // Freeze what this round is reviewing, so the next round can be compared with it (vk diff, the page's compare view).
     let frozen = false;
@@ -84,12 +87,10 @@ export async function review(args: CliArgs) {
             if (!frozen) {
                 createCheckpoint(cfg.dir, { page, round: roundId, audio: audioPath });
                 frozen = true;
-                pruneCheckpoints(cfg.dir, keepRecentRounds(cfg.dir));
-                pruneFingerprints(cfg.dir, new Set(listCheckpoints(cfg.dir).map(cp => cp.id)));
-                pruneDiffs(cfg);
+                pruneVersionCaches(cfg);
             }
         } catch (e) {
-            console.error(frozen ? 'note: could not clean up old checkpoints and comparisons: ' + errorMessage(e) : `note: no checkpoint for this round (${errorMessage(e)}). The next round cannot compare against it.`);
+            console.error(frozen ? 'note: could not clean up the caches of older rounds: ' + errorMessage(e) : `note: no checkpoint for this round (${errorMessage(e)}). The next round cannot compare against it.`);
         }
     }
     if (args.blind) q.set('view', 'film');
@@ -145,12 +146,14 @@ export async function notes(args: CliArgs) {
     if (args.resolve) {
         if (!args.as) throw new Error('--resolve requires --as ' + Object.keys(STATUSES).join('|'));
         const page = new URLSearchParams(cfg.query).toString();
-        const { note, resolution } = await withReviewLock(cfg.dir, () => resolveNote(cfg.dir, page, String(args.resolve), { status: String(args.as), reply: args.reply ? String(args.reply) : '', by: args.by ? String(args.by) : 'agent' }));
-        return console.log(`${note.id.slice(0, 8)} · R${note.round ?? 0} ${tc(note.t)} → ${resolution ? STATUSES[resolution.status] + (resolution.reply ? ' · ' + resolution.reply : '') : STATUSES.open}`);
+        const { note, resolution } = await withReviewLock(cfg.dir, () => resolveNote(cfg.dir, page, String(args.resolve), { status: String(args.as), reply: args.reply ? String(args.reply) : '', by: args.by ? String(args.by) : 'agent', ...(args.seen && { seen: String(args.seen) }) }));
+        return console.log(`${note.id.slice(0, 8)} · R${note.round ?? 0} ${tc(note.t)} → ${resolution ? answerText(resolution, ' · ') : STATUSES.open}`);
     }
     if (args.clear) return withReviewLock(cfg.dir, () => listNotes(cfg, args));
     return listNotes(cfg, args);
 }
+
+const answerText = (r: Resolution, separator = ': ') => STATUSES[r.status] + (r.reply ? separator + r.reply : '');
 
 /** One line saying where a note points: the shot and voice line under it, a chosen clip, a box on the picture. */
 export function anchorLine(n: ReviewNote) {
@@ -199,10 +202,20 @@ export function editLine(n: ReviewNote) {
     return 'Proposed edit · ' + JSON.stringify(e);
 }
 
+/** For a note the reviewer rewrote: whether it needs a new answer, and what the old one was. */
+function editedLine(n: ReviewNote) {
+    if (n.resolution || !(n.edited || n.superseded)) return n.edited ? 'Edited ' + n.edited : '';
+    return ['Edited' + (n.superseded ? ' after your answer. Open again' : ''), n.superseded && `Earlier answer: ${answerText(n.superseded)}`,
+        n.edited && `Answer with --seen ${n.edited}`].filter(Boolean).join(' · ');
+}
+
 function listNotes(cfg: ProjectConfig, args: CliArgs) {
     const stored = readNotes(cfg.dir);
     const current = (page: string) => rounds(cfg.dir, page).at(-1)?.id ?? 0;
-    const all = args.history ? stored : stored.filter(n => (n.round ?? 0) === current(n.page));
+    const own = withAnswers(cfg.dir, args.history ? stored : stored.filter(n => (n.round ?? 0) === current(n.page)));
+    // A note written or edited just before a new round began would otherwise never be seen again.
+    const left = args.history ? [] : [...new Set(stored.map(n => n.page))].flatMap(page => unansweredBefore(cfg.dir, page));
+    const all = [...own, ...left];
     if (!all.length) {
         if (args.json) return console.log('[]');
         const page = new URLSearchParams(cfg.query).toString();
@@ -211,21 +224,23 @@ function listNotes(cfg: ProjectConfig, args: CliArgs) {
     const pages = [...new Set(all.map((n) => n.page))];
     const lines = [];
     for (const p of pages) {
-        lines.push(`[${p || 'default cut'} · Current R${current(p)}]`);
-        const status = readStatus(cfg.dir, p);
-        for (const n of all.filter((x) => x.page === p).sort((a, b) => a.t - b.t)) {
-            const done = status[n.id];
-            lines.push(`[R${n.round ?? 0}] ${tc(n.t)}${n.to ? '–' + tc(n.to) : ''}  ${n.text.replace(/\s*\n\s*/g, ' / ')}  [${n.role || 'Me'}]  #${n.id.slice(0, 8)}${done ? '  → ' + STATUSES[done.status] + (done.reply ? ': ' + done.reply : '') : ''}`);
+        const cut = p || 'default cut', mine = (rows: ReviewNote[]) => rows.filter(n => n.page === p).sort((a, b) => a.t - b.t), old = mine(left);
+        lines.push(`[${cut} · Current R${current(p)}]`);
+        for (const n of [...mine(own), ...old]) {
+            if (n === old[0]) lines.push(`[${cut} · Unanswered from R${n.round ?? 0}]`);
+            lines.push(`[R${n.round ?? 0}] ${tc(n.t)}${n.to ? '–' + tc(n.to) : ''}  ${n.text.replace(/\s*\n\s*/g, ' / ')}  [${n.role || 'Me'}]  #${n.id.slice(0, 8)}${n.resolution ? '  → ' + answerText(n.resolution) : ''}`);
+            const edited = editedLine(n);
+            if (edited) lines.push('       ' + edited);
             const where = anchorLine(n);
             if (where) lines.push('       ' + where);
             if (n.edit) lines.push('       ' + editLine(n));
         }
     }
-    if (args.json) return console.log(JSON.stringify(all.map(n => ({ ...n, ...(readStatus(cfg.dir, n.page)[n.id] && { resolution: readStatus(cfg.dir, n.page)[n.id] }) })), null, 1));
-    const open = all.filter(n => !readStatus(cfg.dir, n.page)[n.id]).length;
+    if (args.json) return console.log(JSON.stringify(all, null, 1));
+    const open = all.filter(n => !n.resolution).length;
     console.log(`review notes: ${all.length}${pages.length === 1 && pages[0] ? ` (${pages[0]})` : ''}, film time, note and reviewer. # marks the note ID${open ? `. Unanswered: ${open}. Run vk notes --resolve <id> --as done|declined|question [--reply "…"] for each note.` : '. All answered.'}\n${lines.join('\n')}`);
-    if (args.clear) {
-        for (const page of pages) startRound(cfg.dir, page, null, true);
+    if (args.clear && own.length) {
+        for (const page of new Set(own.map(n => n.page))) startRound(cfg.dir, page, null, true, undefined, true);
         console.log('archived to the previous review rounds; the page starts empty again');
     }
 }

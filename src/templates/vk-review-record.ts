@@ -1,12 +1,14 @@
 import type { Caption, Take, ReviewData } from '../types/review.js';
-import type { RecorderApi } from '../types/player.js';
-import { errorMessage, $, node } from './vk-review-dom.js';
+import type { RecorderApi, ScriptSection } from '../types/player.js';
+import { errorMessage, $, node, shortTime } from './vk-review-dom.js';
 import { msg, htmlText } from './vk-review-i18n.mjs';
 /**
- * Voice recording on the review page: the user reads the narration over the playing film.
+ * The 口播 tab: the narration of the film, line by line under its chapters, and the user's own recordings of it.
  *
- * - R (or ● 录音) opens the 录音 tab, counts down 3 s, then records the microphone while the film plays at 1×.
- *   The film's own track can be muted (原音) so you only hear yourself; the picture keeps rendering as usual.
+ * - The list follows playback and stops following while the user scrolls it. A click goes to a line and selects its clip.
+ * - ● 录音 swaps the list for the recorder: microphone, muting and the prompter. R starts at once from anywhere: it
+ *   counts down 3 s, then records the microphone while the film plays at 1×.
+ *   The film's own track can be muted so you only hear yourself; the picture keeps rendering as usual.
  * - Capture is lossless PCM from an AudioWorklet. Alignment to the film is measured, not assumed: every frame pairs the
  *   audio context clock and the film clock with performance.now(), and the take is trimmed so sample 0 sits at `start`.
  * - Stopping (R, space, a jump, the film's end) saves the take into the project (.video-kit/voice-takes, via the Vite
@@ -17,52 +19,63 @@ import { msg, htmlText } from './vk-review-i18n.mjs';
 const CSS = `
 #rec-btn { display: inline-flex; align-items: center; gap: 6px; }
 #rec-btn i { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
-#rec-btn.on { color: var(--ink); background: color-mix(in srgb, var(--warn) 22%, transparent); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+#rec-btn.back i { display: none; }
+#side-actions > #rec-btn.on { color: var(--ink); background: color-mix(in srgb, var(--warn) 22%, transparent); }
 #rec-btn.on i { animation: rec-blink 1s steps(2) infinite; }
 @keyframes rec-blink { 50% { opacity: .25; } }
-#film-mute.off, #mine-toggle.on { color: var(--ink); border-color: var(--line2); background: var(--hover); }
-#film-mute.off { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+#film-mute[aria-pressed=true] { color: var(--ink); background: var(--on); }
+#script-view, #rec-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#script-list { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 0 12px 16px; }
+#script-list h3 { margin: 0; padding: 14px 8px 4px; font-size: 12px; line-height: 20px; font-weight: 500; color: var(--dim); }
+#script-list .sl { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; width: 100%; padding: 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: 13px/21px var(--sans); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+#script-list .sl em { font: 12px/21px var(--mono); color: var(--dim); }
+#script-list .sl:hover { background: var(--soft); }
+#script-list .sl.now { background: var(--on); color: var(--ink); }
+#script-list p { margin: 0; padding: 14px 8px 4px; color: var(--dim); }
+#script-follow { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 3px 12px; background: var(--pop); box-shadow: 0 0 0 1px rgba(255,255,255,.16), 0 6px 18px rgba(0,0,0,.45); }
 #record-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
 .rec-top { padding: 12px 12px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 9px; flex: none; }
 #rec-start { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; font-weight: 600; background: var(--ink); color: var(--bg); border-color: var(--ink); }
 #rec-start i { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
 #rec-start kbd { color: var(--dim2); border-color: rgba(0,0,0,.2); }
 #rec-start.on { background: color-mix(in srgb, var(--warn) 85%, #000); border-color: transparent; color: #fff; }
+#rec-start.on kbd { color: #fff; }
 #rec-start.on i { background: #fff; border-radius: 2px; }
 #rec-state { color: var(--dim); font-size: 12px; line-height: 1.55; min-height: 18px; }
 #rec-state.err { color: var(--warn); }
 .rec-mic { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rec-mic select { flex: 1; min-width: 0; font-size: 12px; padding: 3px 6px; background: var(--field); }
-#rec-meter { width: 74px; height: 8px; border-radius: 4px; background: var(--track); flex: none; }
+#rec-meter { width: 74px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.12); flex: none; }
 .rec-check { display: flex; align-items: center; gap: 7px; color: var(--text); font-size: 12.5px; cursor: pointer; }
 .rec-check input { accent-color: #f7f8f8; }
 .prompter-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 16px 4px; font-size: 12px; color: var(--dim); flex: none; }
-.prompter-head span { font: 11px var(--mono); color: var(--dim2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-#prompter { position: relative; flex: 1; min-height: 120px; overflow: auto; padding: 6px 8px 40vh; }
+.prompter-head span { font: 12px var(--mono); color: var(--dim2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#prompter { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 6px 8px 0; }
+#prompter::after { content: ''; display: block; height: 40vh; }
 #prompter .pl { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 7px 10px; margin: 1px 0;
   color: var(--dim2); font: 15px/1.6 var(--sans); white-space: normal; cursor: pointer; transition: color .15s, background .15s, font-size .15s; }
 #prompter .pl:hover { background: var(--hover); }
-#prompter .pl.past { color: #4a4d53; }
+#prompter .pl.past { color: #7d828c; }
 #prompter .pl.soon { color: var(--text); }
 #prompter .pl.next { color: var(--ink); }
 #prompter .pl.now { color: var(--ink); background: var(--soft); font-size: 19px; font-weight: 600; box-shadow: inset 3px 0 0 var(--ink); }
-#prompter .pl em { display: block; font: 11px var(--mono); font-style: normal; color: var(--dim2); margin-bottom: 1px; }
-#prompter .pl.next em { color: var(--accent); }
+#prompter .pl em { display: block; font: 12px var(--mono); font-style: normal; color: var(--dim2); margin-bottom: 1px; }
+#prompter .pl.next em { color: var(--ink); }
 #prompter-empty { color: var(--dim); padding: 12px 16px; line-height: 1.7; font-size: 12.5px; }
-#takes-box { flex: none; max-height: 46%; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+#takes-box { flex: none; max-height: 46%; overflow: auto; border-top: 1px solid var(--line); }
 #takes-box summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 9px 14px; color: var(--dim); font-size: 12.5px; list-style: none; }
 #takes-box summary::-webkit-details-marker { display: none; }
-#takes-box summary::after { content: '▸'; margin-left: auto; color: var(--dim2); font-size: 10px; }
-#takes-box[open] summary::after { content: '▾'; }
+#takes-box summary::after { content: ''; width: 6px; height: 6px; margin: 0 4px 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+#takes-box[open] summary::after { transform: rotate(45deg); }
 #takes-count { font: 12px var(--mono); color: var(--dim2); }
-#takes { overflow: auto; padding: 0 8px 10px; min-height: 0; }
-#takes:empty::before { content: attr(data-empty); display: block; color: var(--dim); padding: 4px 6px 8px; font-size: 12px; line-height: 1.6; }
+#takes { padding: 0 8px 10px; }
+.takes-listen { padding: 0 14px 8px; }
 .take { padding: 8px 8px 9px; border-radius: 8px; }
 .take.cur { background: var(--soft); }
 .take header { display: flex; align-items: center; gap: 8px; }
 .take .t { font: 12px var(--mono); color: var(--ink); background: var(--chip); border: 0; border-radius: 4px; padding: 2px 6px; }
-.take .len { color: var(--dim2); font: 11.5px var(--mono); }
-.take .chip { margin-left: auto; font-size: 11px; color: var(--dim); border: 1px solid var(--line2); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
+.take .len { color: var(--dim2); font: 12px var(--mono); }
+.take .chip { margin-left: auto; font-size: 12px; color: var(--dim); border: 1px solid var(--line2); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
 .take .chip.keep { color: var(--ink); border-color: var(--dim2); }
 .take .chip.agent { color: #b9a6ff; border-color: rgba(185,166,255,.4); }
 .take .m { margin: 5px 0 0; color: var(--text); font-size: 12.5px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -77,13 +90,13 @@ const CSS = `
 #rec-last .x { color: var(--text); }
 .take.gone { color: var(--dim); font-size: 12px; display: flex; align-items: center; gap: 8px; }
 .take.gone button { padding: 2px 8px; font-size: 12px; margin-left: auto; }
-.takes-foot { color: var(--dim2); font-size: 11.5px; padding: 0 14px 10px; line-height: 1.55; }
+.takes-foot { color: var(--dim2); font-size: 12px; padding: 0 14px 10px; line-height: 1.55; }
 #rec-overlay { position: absolute; inset: 0; pointer-events: none; }
 #rec-count { position: absolute; inset: 0; display: grid; place-items: center; font: 600 120px/1 var(--sans); color: rgba(247,248,248,.92); text-shadow: 0 4px 40px rgba(0,0,0,.6); }
 #rec-badge { position: absolute; left: 28px; top: 24px; display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 8px; border-radius: 999px; background: rgba(8,9,10,.72);
   border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); color: var(--ink); font: 12px var(--mono); }
 #rec-badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); animation: rec-blink 1s steps(2) infinite; }
-#rec-badge canvas { width: 46px; height: 6px; border-radius: 3px; background: var(--track); }
+#rec-badge canvas { width: 46px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); }
 `;
 
 const sleep = (ms: number) => new Promise(r => window.setTimeout(r, ms));
@@ -106,29 +119,29 @@ export function mountRecorder(api: RecorderApi) {
     const store = { get: (k: string, d: string) => { try { return localStorage.getItem('vk-review:' + k) ?? d; } catch { return d; } }, set: (k: string, v: string) => { try { localStorage.setItem('vk-review:' + k, v); } catch {} } };
     document.head.append(Object.assign(document.createElement('style'), { textContent: CSS }));
 
-    // ---------- control row: record, film audio, my takes ----------
-    const rateWrap = $('rate-pill').closest('.pop-wrap');
-    const recBtn = node('button', null, 'tbtn'); recBtn.id = 'rec-btn'; recBtn.innerHTML = `<i></i><span>${htmlText('record.tab')}</span>`; recBtn.title = msg('record.hint');
-    const muteBtn = node('button', msg('record.original'), 'pill'); muteBtn.id = 'film-mute';
-    const mineBtn = node('button', msg('record.mine'), 'pill'); mineBtn.id = 'mine-toggle'; mineBtn.hidden = true; mineBtn.title = msg('record.listen');
-    $('row').insertBefore(recBtn, rateWrap); $('row').insertBefore(muteBtn, rateWrap); $('row').insertBefore(mineBtn, rateWrap);
+    // ---------- control row: the film's own sound ----------
+    const speaker = (on: boolean) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6v4h2.3L8 12.7V3.3L4.8 6z"/><path d="${on ? 'M10.6 6a3 3 0 0 1 0 4M12.4 4.2a5.4 5.4 0 0 1 0 7.6' : 'M10.8 6.2l3.4 3.6M14.2 6.2l-3.4 3.6'}"/></svg>`;
+    const muteBtn = node('button', null, 'tbtn icon'); muteBtn.id = 'film-mute';
+    $('rate-pill').closest('.pop-wrap')!.after(muteBtn);
 
     function setFilmMuted(on: boolean, remember = true) {
         api.audio.muted = on;
-        muteBtn.textContent = on ? msg('record.muted') : msg('record.original');
-        muteBtn.classList.toggle('off', on);
+        muteBtn.innerHTML = speaker(!on);
+        muteBtn.setAttribute('aria-pressed', String(on));
+        muteBtn.ariaLabel = msg('record.mute');
         muteBtn.title = on ? msg('record.unmute') : msg('record.mute');
         if (remember) store.set('film-muted', on ? '1' : '0');
     }
     setFilmMuted(store.get('film-muted', '0') === '1', false);
     muteBtn.onclick = () => setFilmMuted(!api.audio.muted);
     let listen = store.get('listen-mine', '1') === '1';
-    function setListen(on: boolean) { listen = on; mineBtn.classList.toggle('on', on); mineBtn.textContent = on ? msg('record.listening') : msg('record.mine'); store.set('listen-mine', on ? '1' : '0'); if (!on) mine.pause(); }
+    function setListen(on: boolean) { listen = on; $('mine-toggle').checked = on; store.set('listen-mine', on ? '1' : '0'); if (!on) mine.pause(); }
 
-    // ---------- 录音 tab ----------
+    // ---------- 口播 tab ----------
     const pane = node('section'); pane.id = 'record-pane';
     pane.innerHTML = `
-      <div class="rec-top">
+      <div id="script-view"><div id="script-list" aria-label="${htmlText('script.lines')}"></div><button id="script-follow" hidden>${htmlText('notes.follow')}</button></div>
+      <div id="rec-view" hidden><div class="rec-top">
         <button id="rec-start"><i></i><span>${htmlText('record.start')}</span><kbd>R</kbd></button>
         <div id="rec-state" role="status"></div>
         <div id="rec-last" hidden></div>
@@ -136,11 +149,21 @@ export function mountRecorder(api: RecorderApi) {
         <label class="rec-check"><input type="checkbox" id="rec-mute-film"> ${htmlText('record.muteFilm')}</label>
       </div>
       <div class="prompter-head">${htmlText('record.script')}<span id="prompter-source"></span></div>
-      <div id="prompter" aria-label="${htmlText('record.script')}"></div>
-      <details id="takes-box" open><summary>${htmlText('record.mine')}<span id="takes-count"></span></summary><div id="takes"></div>
+      <div id="prompter" aria-label="${htmlText('record.script')}"></div></div>
+      <details id="takes-box" hidden><summary>${htmlText('record.mine')}<span id="takes-count"></span></summary>
+        <label class="rec-check takes-listen"><input type="checkbox" id="mine-toggle"> ${htmlText('script.playTakes')}</label><div id="takes"></div>
         <div class="takes-foot">${htmlText('record.storage')}</div></details>`;
-    pane.querySelector<HTMLElement>('#takes')!.dataset.empty = msg('record.empty');
-    api.inspector.addTab('record', msg('record.tab'), pane, 'inspect');
+    api.inspector.addTab('record', msg('script.tab'), pane, 'inspect');
+    const recBtn = node('button'); recBtn.id = 'rec-btn'; recBtn.append(node('i'), node('span'));
+    api.inspector.tabAction('record', recBtn);
+    $('mine-toggle').onchange = () => setListen($('mine-toggle').checked);
+    let view = 'script';
+    function setView(next: 'script' | 'record') {
+        view = next;
+        $('script-view').hidden = view !== 'script'; $('rec-view').hidden = view !== 'record';
+        if (view === 'script') { if (state === 'idle') closeMic(); updateScript(api.current(), true); } else showPrompter();
+        setUi();
+    }
     $('rec-mute-film').checked = store.get('rec-mute-film', '1') === '1';
     $('rec-mute-film').onchange = () => store.set('rec-mute-film', $('rec-mute-film').checked ? '1' : '0');
     const overlay = node('div'); overlay.id = 'rec-overlay';
@@ -148,18 +171,81 @@ export function mountRecorder(api: RecorderApi) {
     $('stage').append(overlay);
     const say = (text = "", err = false) => { $('rec-state').textContent = text; $('rec-state').classList.toggle('err', err); };
 
+    // ---------- the script ----------
+    let sections: ScriptSection[] = [], script: ScriptSection['lines'] = [], scriptEls: HTMLElement[] = [], captions = false;
+    let shownLine = -1, currentLine = -1, following = true, wasPlaying = false, borrowed = false;
+    function renderScript() {
+        sections = api.inspector.script();
+        captions = !sections.length && lines.length > 0;
+        if (captions) for (const l of lines) {
+            const label = api.inspector.contextAt(l.start).chapter || '';
+            if (sections.at(-1)?.label !== label) sections.push({ label, start: l.start, lines: [] });
+            sections.at(-1)!.lines.push({ key: '', ...l });
+        }
+        script = sections.flatMap(s => s.lines);
+        // Without captions there is still the narration itself to read from.
+        if (!captions && script.length && (borrowed || !lines.length)) { lines = script; borrowed = true; renderPrompter(); }
+        scriptEls = [];
+        const list = $('script-list'); list.replaceChildren();
+        if (!script.length || captions) list.append(node('p', msg(captions ? 'script.captions' : 'script.empty')));
+        for (const s of sections) {
+            if (s.label) list.append(node('h3', s.label));
+            for (const l of s.lines) {
+                const b = node('button', null, 'sl'); b.type = 'button';
+                b.append(node('em', shortTime(l.start)), node('span', l.text));
+                b.onclick = () => {
+                    following = true;
+                    if (l.key) api.inspector.pick(l.key); else { api.pause(); api.seek(l.start); }
+                };
+                scriptEls.push(b); list.append(b);
+            }
+        }
+        shownLine = currentLine = -1; updateScript(api.current(), true);
+    }
+    function updateScript(t: number, force = false) {
+        let started = script.length - 1;
+        while (started >= 0 && script[started].start > t + 0.04) started--;
+        // The pause after a line still belongs to it; a longer silence belongs to nobody.
+        const now = started >= 0 && t < script[started].end + 1 ? started : -1;
+        if (now !== currentLine) {
+            for (const [i, on] of [[currentLine, false], [now, true]] as const) { scriptEls[i]?.classList.toggle('now', on); scriptEls[i]?.setAttribute('aria-current', String(on)); }
+            currentLine = now;
+        }
+        if (view !== 'script') return;
+        const list = $('script-list'), el = scriptEls[Math.max(0, started)], height = list.clientHeight;
+        if (!height || !el || (!force && (!following || started === shownLine))) return;
+        shownLine = started;
+        const top = el.offsetTop - list.scrollTop;
+        if (top >= height * .1 && top + el.offsetHeight <= height * .8) return;
+        const still = force || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        list.scrollTo({ top: Math.max(0, el.offsetTop - height * .28), behavior: still ? 'auto' : 'smooth' });
+    }
+    // The user's own scrolling pauses the follow, as in the notes list; a jump, playing again or the button resumes it.
+    function setFollowing(on: boolean) { following = on; $('script-follow').hidden = on; }
+    for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const) $('script-list').addEventListener(type, e => {
+        // A press on a line is a click; one on the list itself is its scrollbar.
+        if (type === 'pointerdown' && e.target !== $('script-list')) return;
+        if (e instanceof KeyboardEvent && !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) return;
+        if (api.playing()) setFollowing(false);
+    }, { passive: true });
+    $('script-follow').onclick = () => { setFollowing(true); updateScript(api.current(), true); };
+    addEventListener('vk-script', renderScript);
+    // Chapters of a film without voice arrive with no event of their own.
+    addEventListener('vk-side-tab', e => { if (e.detail === 'record') { if (captions) renderScript(); else if (view === 'script') updateScript(api.current(), true); else showPrompter(); } });
+
     // ---------- prompter ----------
     let lines: Caption[] = [], lineEls: HTMLElement[] = [], shownIndex = -2, shownState = '';
     async function loadPrompter() {
-        if (!api.dataUrl) return;
+        if (!api.dataUrl) return renderPrompter();
         try {
             const u = new URL(/^(?:https?:|\/)/.test(api.dataUrl) ? api.dataUrl : '/' + api.dataUrl, location.href);
             const data: ReviewData = await (await fetch(u, { cache: 'no-store' })).json();
-            lines = (data.prompter?.lines || []).filter(l => l.text).sort((a, b) => a.start - b.start);
+            const found = (data.prompter?.lines || []).filter(l => l.text).sort((a, b) => a.start - b.start);
+            if (found.length) { lines = found; borrowed = false; }
             $('prompter-source').textContent = data.prompter?.sourceKey ? msg(data.prompter.sourceKey) : data.prompter?.source || '';
             $('prompter-source').title = data.prompter?.sourceKey ? msg(data.prompter.sourceKey) : data.prompter?.source || '';
         } catch {}
-        renderPrompter();
+        renderPrompter(); renderScript();
     }
     function renderPrompter() {
         const box = $('prompter');
@@ -176,8 +262,10 @@ export function mountRecorder(api: RecorderApi) {
             box.append(b);
             return b;
         });
-        shownIndex = -2; updatePrompter(api.current(), true);
+        showPrompter();
     }
+    /** Bring the current line into view, also when it is the one last shown: a hidden list cannot scroll. */
+    function showPrompter() { shownIndex = -2; updatePrompter(api.current(), true); }
     // The line on screen now, else the one coming up (with a countdown so you can get ready).
     function updatePrompter(t: number, force = false) {
         if (!lines.length) return;
@@ -221,7 +309,7 @@ export function mountRecorder(api: RecorderApi) {
         const list = $('takes'); list.replaceChildren();
         const rows = live().sort((a, b) => a.start - b.start);
         $('takes-count').textContent = rows.length ? String(rows.length) : '';
-        mineBtn.hidden = !rows.length; setListen(listen);
+        setListen(listen);
         for (const take of rows) {
             const el = node('article', null, 'take' + (take.status === 'keep' ? ' keep' : ''));
             el.dataset.id = take.id;
@@ -250,6 +338,7 @@ export function mountRecorder(api: RecorderApi) {
             const back = node('button', msg('restore')); back.onclick = () => { gone.delete(id); update(take, { status: 'new' }); };
             el.append(back); list.append(el);
         }
+        $('takes-box').hidden = !list.childElementCount;
         // Lanes for the timeline drawer: overlapping takes stack into extra lanes, newest on top.
         const lanes: Take[][] = [];
         for (const take of [...rows].sort((a, b) => a.start - b.start)) {
@@ -410,7 +499,10 @@ export function mountRecorder(api: RecorderApi) {
     function setUi() {
         const on = state === 'recording' || state === 'countdown';
         recBtn.classList.toggle('on', on);
-        recBtn.querySelector('span')!.textContent = state === 'recording' ? msg('record.stop') : state === 'countdown' ? msg('cancel') : msg('record.tab');
+        const back = view === 'record' && state === 'idle';
+        recBtn.classList.toggle('back', back);
+        recBtn.querySelector('span')!.textContent = state === 'recording' ? msg('record.stop') : state === 'countdown' ? msg('cancel') : back ? msg('script.back') : msg('script.record');
+        recBtn.title = state === 'idle' && !back ? msg('script.recordHint') : '';
         $('rec-start').classList.toggle('on', on);
         $('rec-start').querySelector('span')!.textContent = state === 'recording' ? msg('record.stopSave') : state === 'countdown' ? msg('cancel') : state === 'saving' ? msg('saving') : msg('record.start');
         $('language').disabled = state !== 'idle';
@@ -503,26 +595,29 @@ export function mountRecorder(api: RecorderApi) {
         chunks = []; pairs = [];
     }
     function toggle() {
-        if (state === 'idle') start();
+        if (state === 'idle') { api.inspector.tab('record'); setView('record'); start(); }
         else if (state === 'countdown') cancelCountdown();
         else if (state === 'recording') stop();
     }
-    recBtn.onclick = toggle; $('rec-start').onclick = toggle;
+    recBtn.onclick = () => { if (state === 'idle') setView(view === 'script' ? 'record' : 'script'); else toggle(); };
+    $('rec-start').onclick = toggle;
     addEventListener('vk-record-toggle', toggle);
     addEventListener('keydown', e => { if (state === 'countdown' && (e.key === 'Escape' || e.code === 'Space')) { e.preventDefault(); e.stopImmediatePropagation(); cancelCountdown(); } }, true);
     api.hooks.pause.push(() => { mine.pause(); if (state === 'recording') stop(); });
+    api.hooks.seek.push(t => { setFollowing(true); updateScript(t); });
     api.hooks.seek.push(() => { if (state === 'recording') stop(msg('record.seek')); else if (state === 'countdown') cancelCountdown(); mine.pause(); });
-    api.hooks.tick.push((t: number) => { sample(t); monitor(t); updatePrompter(t); });
+    api.hooks.tick.push((t: number) => { sample(t); monitor(t); updatePrompter(t); if (!wasPlaying) { wasPlaying = true; setFollowing(true); } updateScript(t); });
+    api.hooks.pause.push(() => { wasPlaying = false; });
     addEventListener('beforeunload', e => { if (state === 'recording' || state === 'saving') { e.preventDefault(); e.returnValue = ''; } });
 
     // Paused stepping and seeking update the prompter too.
     let lastSeen = -1;
     window.setInterval(() => {
         const t = api.current();
-        if (t !== lastSeen) { lastSeen = t; if (!api.playing()) { updatePrompter(t); markCurrentTake(t); if (state === 'idle' && serverOk) setUi(); } }
+        if (t !== lastSeen) { lastSeen = t; if (!api.playing()) { updatePrompter(t); updateScript(t); markCurrentTake(t); if (state === 'idle' && serverOk) setUi(); } }
     }, 150);
     window.setInterval(() => { if (!document.hidden && api.inspector.current() === 'record' && state === 'idle') loadTakes(); }, 6000);
-    setUi();
+    setUi(); renderScript();
     loadPrompter(); loadTakes();
     if (new URLSearchParams(location.search).get('panel') === 'record') api.inspector.tab('record');
 }
