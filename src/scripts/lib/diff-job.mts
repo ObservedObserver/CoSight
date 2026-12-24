@@ -246,7 +246,7 @@ export function withNotes(_cfg: ProjectConfig, diff: FilmDiff, notes: ReviewNote
     if (diff.structured?.reason) rest.structured = { ...diff.structured, reason: describeProbeFailure(diff.structured.reason) };
     // the notes the change points answer, enough of each to name it beside the change
     const cited = new Set([...hunks, ...Object.values(layers).flatMap(l => l.hunks)].flatMap(h => h.notes));
-    const named = Object.fromEntries((notes || []).filter((n) => cited.has(n.id)).map((n) => [n.id, { t: n.t, text: String(n.text || '').replace(/\s+/g, ' ').slice(0, 80), status: n.resolution?.status || 'open' }]));
+    const named = Object.fromEntries((notes || []).filter((n) => cited.has(n.id)).map((n) => [n.id, { t: n.t, text: String(n.text || '').replace(/\s+/g, ' ').slice(0, 80), status: n.resolution?.status || 'open', ...(n.role && { role: n.role }) }]));
     return {
         ...rest, hunks, checks, layers, notes: named,
         a: { ...diff.a, url: TREE_PREFIX + diff.a.tree + '/', audioUrl: media(diff.a.audio) },

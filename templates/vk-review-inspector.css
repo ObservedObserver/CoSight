@@ -1,23 +1,33 @@
-/* Read-only inspection chrome: side tabs, 详情 pane, timeline drawer, mix panel. Colours come from the tokens in vk-review.html.
-   Does not enter the film iframe or the render. */
-#side-tabs { display: flex; gap: 20px; padding: 0 16px; height: 42px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
-#side-tabs button { background: transparent; border: 0; border-radius: 0; padding: 0; color: var(--dim); font-size: 13px; box-shadow: none; }
-#side-tabs button:hover { color: var(--ink); }
-#side-tabs [aria-selected=true] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
-#side-tabs em { font-style: normal; color: var(--dim2); margin-left: 5px; font: 12px var(--mono); }
+/* Inspection chrome: side tabs, 详情 pane, timeline tools and drawer, mix panel. Colours come from the tokens in vk-review.html;
+   the tracks themselves are drawn in vk-review-inspector.ts. Does not enter the film iframe or the render. */
+#side-head { display: flex; align-items: center; gap: 4px 8px; min-height: 44px; padding: 8px 12px; flex-shrink: 0; }
+#side-tabs { display: flex; gap: 4px; flex: 1 0 auto; }
+#side-actions { display: flex; gap: 4px; margin-left: auto; flex: none; }
+#side-actions > .off { display: none; }
+#side-tabs button, #side-actions > button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--dim); font-size: 13px; line-height: 20px; white-space: nowrap; }
+#side-tabs button:hover, #side-actions > button:hover { background: var(--hover); color: var(--ink); }
+#side-tabs [aria-selected=true], #side-tabs [aria-selected=true]:hover { background: var(--on); color: var(--ink); }
+#side-tabs em { font-style: normal; font-variant-numeric: tabular-nums; margin-left: 4px; }
+#side-tabs em:empty { display: none; }
+#side-head.tight { padding: 8px; }
+#side-head.tight :is(#side-tabs, #side-actions) { gap: 2px; }
+#side-head.tight :is(#side-tabs button, #side-actions > button) { padding: 0 6px; }
+#side-head.wrap, #side-head.wrap #side-tabs { flex-wrap: wrap; }
+#side-head.wrap #side-tabs { flex: 1 1 auto; }
+#side > section, #notes-pane { flex: 1; min-height: 0; }
 #notes-pane { display: flex; flex: 1; flex-direction: column; overflow: hidden; min-height: 0; }
 
 /* 详情: what is under the playhead first, the selected piece next, project plumbing folded away */
 #inspect-pane { overflow: auto; padding: 4px 12px 16px; }
 .inspect-heading { display: flex; align-items: baseline; gap: 8px; margin: 16px 4px 6px; font-size: 12px; font-weight: 500; color: var(--dim); }
-.inspect-heading span { font: 11.5px var(--mono); color: var(--dim2); }
+.inspect-heading span { font: 12px var(--mono); color: var(--dim); }
 .inspect-caption { color: var(--dim); font-size: 12px; line-height: 1.65; }
 #active-clips { display: grid; gap: 1px; }
 .active-clip { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; font-size: 12.5px; padding: 6px 8px; background: transparent; border: 0; border-radius: 6px; color: var(--text); white-space: nowrap; overflow: hidden; }
 .active-clip:hover { background: var(--hover); color: var(--ink); }
 .active-clip.sel { background: var(--soft); color: var(--ink); }
 .active-clip i { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--kind); }
-.active-clip em { flex: none; font-style: normal; color: var(--dim2); width: 6em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.active-clip em { flex: none; font-style: normal; color: var(--dim); width: 6em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .active-clip span { overflow: hidden; text-overflow: ellipsis; }
 .detail-empty { color: var(--dim); line-height: 1.7; padding: 4px 4px 0; font-size: 12.5px; }
 #clip-detail { border: 1px solid var(--line2); background: var(--field); padding: 12px; border-radius: 8px; overflow-wrap: anywhere; }
@@ -27,70 +37,81 @@
 #clip-detail h3 { margin: 0 0 6px; font-size: 13px; color: var(--ink); font-weight: 600; }
 .clip-copy { line-height: 1.7; color: var(--text); white-space: pre-wrap; margin-bottom: 10px; font-size: 13px; }
 .detail-pair { display: grid; grid-template-columns: 64px 1fr; gap: 8px; margin: 3px 0; font-size: 12px; line-height: 1.6; }
-.detail-pair span:first-child { color: var(--dim2); }
+.detail-pair span:first-child { color: var(--dim); }
 .detail-pair span:last-child { color: var(--text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 #clip-detail button { margin: 8px 6px 0 0; padding: 3px 10px; font-size: 12px; }
 #project-info { margin-top: 18px; border-top: 1px solid var(--line); }
 #project-info summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 10px 4px; color: var(--dim); font-size: 12.5px; list-style: none; }
 #project-info summary::-webkit-details-marker { display: none; }
-#project-info summary::after { content: '▸'; margin-left: auto; color: var(--dim2); font-size: 10px; }
+#project-info summary::after { content: '▸'; margin-left: auto; color: var(--dim); font-size: 10px; }
 #project-info[open] summary::after { content: '▾'; }
 #project-info summary:hover { color: var(--ink); }
-#info-count { font-size: 11.5px; color: var(--accent); }
+#info-count { font-size: 12px; color: var(--text); }
 #project-info > :not(summary) { margin-left: 4px; margin-right: 4px; }
 #project-title { color: var(--ink); font-weight: 600; font-size: 13px; }
-#inspect-status { font-size: 12px; color: var(--accent-l); white-space: pre-line; margin: 8px 0; line-height: 1.6; }
+#inspect-status { font-size: 12px; color: var(--text); white-space: pre-line; margin: 8px 0; line-height: 1.6; }
 #inspect-status:empty { display: none; }
 #layer-list { margin: 0; padding: 0; list-style: none; }
 #layer-list li { border-bottom: 1px solid var(--line); padding: 7px 0; }
 #layer-list strong { font-size: 12.5px; font-weight: 500; color: var(--text); }
-#layer-list small { display: block; color: var(--dim2); font: 11px var(--mono); margin-top: 2px; overflow-wrap: anywhere; }
+#layer-list small { display: block; color: var(--dim); font: 12px var(--mono); margin-top: 2px; overflow-wrap: anywhere; }
 
-/* timeline drawer */
-#assembly { grid-area: drawer; background: var(--top); border-top: 1px solid var(--line); min-width: 0; position: relative; }
-#assembly-toolbar { min-height: 40px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 4px 14px 4px 10px; }
-#assembly-collapse { color: var(--text); font-weight: 600; font-size: 12.5px; padding: 3px 8px 3px 6px; }
-#assembly-collapse .car { color: var(--dim); font-size: 10px; }
-#assembly-summary { color: var(--dim); font-size: 12px; }
-body:not(.timeline-open) #assembly > :not(#assembly-toolbar), body:not(.timeline-open) #assembly-toolbar > :not(#assembly-collapse, #assembly-summary) { display: none; }
-body.timeline-open #assembly-summary { display: none; }
-.timeline-tools { display: inline-flex; align-items: stretch; gap: 2px; }
-.timeline-tools button, .timeline-tools select { min-height: 28px; background: transparent; border-color: var(--line2); }
-.timeline-tools button { min-width: 30px; padding: 2px 6px; }
-.timeline-tools button:first-child, #timeline-zoom-in { font-size: 15px; line-height: 1; }
-#timeline-fit { margin-left: 3px; font-size: 12px; }
-#timeline-zoom { font: 12px var(--mono); padding: 2px 6px; }
-#timeline-span { white-space: nowrap; color: var(--dim); font: 11.5px var(--mono); }
-#assembly-toolbar input { min-width: 140px; flex: 1; max-width: 340px; background: var(--field); border: 1px solid var(--line2); border-radius: 6px; padding: 5px 9px; color: var(--ink); font: inherit; font-size: 12px; }
-#assembly-toolbar input:focus { outline: none; border-color: var(--focus); }
-#assembly-toolbar input::placeholder { color: var(--dim2); }
-#locate-playhead { background: transparent; border-color: transparent; color: var(--dim); font-size: 12px; }
-#locate-playhead:hover { background: var(--hover); color: var(--ink); }
-#assembly-grid { max-height: 34vh; min-height: 130px; overflow-y: auto; display: flex; align-items: flex-start; border-top: 1px solid var(--line); }
-#lane-labels { width: 118px; flex-shrink: 0; background: var(--top); border-right: 1px solid var(--line); }
-.lane-label { height: 52px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lane-label.group-start { box-shadow: inset 0 1px rgba(255,255,255,.22); }
-.lane-label small { display: block; color: var(--dim2); font-size: 11px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; }
-.lane-label.slim { display: flex; align-items: center; gap: 8px; padding: 0 12px; }
-.lane-label.slim small { margin: 0; flex: 1; min-width: 0; text-align: right; }
-#assembly-note { color: var(--accent); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46ch; }
-#thumbs-action { font-size: 12px; color: var(--dim); white-space: nowrap; }
-.lane-ruler { height: 28px; padding: 6px 12px; font-size: 11px; color: var(--dim2); }
-#timeline-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; }
+/* timeline tools, in the playback row */
+#timeline-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#timeline-tools svg { display: block; flex: none; }
+#timeline-search { position: relative; display: flex; align-items: center; gap: 6px; flex: 0 1 180px; width: 180px; min-width: 120px; height: 28px; padding: 0 8px; border-radius: 6px; background: rgba(255,255,255,.06); color: var(--dim); }
+#timeline-search:focus-within { outline: 2px solid var(--focus); }
+#assembly-search { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: 13px; }
+#assembly-search::placeholder { color: var(--dim); opacity: 1; }
+#timeline-scale { display: flex; align-items: center; }
+#timeline-scale :is(button, select) { height: 28px; border: 0; border-radius: 6px; background-color: transparent; color: var(--text); }
+#timeline-scale :is(button, select):hover:not(:disabled) { background-color: var(--hover); color: var(--ink); }
+#timeline-scale button { width: 28px; padding: 0; display: grid; place-items: center; }
+#timeline-zoom { appearance: none; field-sizing: content; padding: 0 26px 0 8px; font-size: 13px; background: no-repeat right 8px center / 12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23d0d3d8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); }
+#timeline-zoom option { background: var(--pop); }
+/* Here even − and ＋ would push the row onto a second line. The menu and a pinch still zoom. */
+@media (min-width: 821px) and (max-width: 979px) { #row { gap: 1px; } #timeline-tools { gap: 2px; } #timeline-scale button { display: none; } }
+/* Between the one-column layout and a wide window the row has no room for the box: an icon that opens over the row.
+   The input itself lies over the icon, so a click and the Tab key both reach it. */
+@media (min-width: 821px) and (max-width: 1199px) {
+  #timeline-tools { margin-left: auto; }
+  #timeline-search { flex: none; width: 28px; min-width: 0; padding: 0; justify-content: center; background: transparent; color: var(--text); }
+  #timeline-search:hover { background: var(--hover); color: var(--ink); }
+  #timeline-search:focus-within { outline: 0; }
+  #assembly-search { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+  #timeline-search:focus-within #assembly-search { left: auto; z-index: 1; width: 200px; padding: 0 8px; border-radius: 6px; outline: 2px solid var(--focus); background: var(--pop); opacity: 1; cursor: text; }
+}
+
+/* timeline drawer. The name column and the right margin are the axis's, so with the whole film shown both line up. */
+#assembly { grid-area: drawer; background: var(--surface); border-top: 1px solid var(--line); min-width: 0; position: relative; }
+body:not(.timeline-open) #assembly { display: none; }
+#assembly-notice { display: flex; align-items: center; gap: 12px; height: 26px; padding: 0 16px; border-bottom: 1px solid var(--line); font-size: 12px; }
+#assembly-notice:not(:has(> :not([hidden]))) { display: none; }
+#assembly-note { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#thumbs-action[hidden] { display: none; }
+#thumbs-action:disabled { opacity: .5; }
+#assembly-grid { max-height: 34vh; overflow-y: auto; display: flex; align-items: flex-start; }
+#lane-labels { width: var(--gutter); flex-shrink: 0; border-right: 1px solid var(--line2); }
+.lane-ruler { height: 26px; display: flex; align-items: center; padding-left: 8px; }
+#locate-playhead { max-width: 100%; min-height: 0; height: 20px; padding: 0 8px; border: 0; border-radius: 4px; background: var(--hover); color: var(--text); font-size: 12px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lane-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 6px 0 16px; border-top: 1px solid var(--line); font-size: 12px; line-height: 16px; color: var(--text); }
+.lane-label span { min-width: 0; max-height: 32px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.lane-label.slim span { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.lane-label .solo { flex: none; width: 24px; min-height: 0; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--dim); }
+.lane-label .solo:hover { background: var(--hover); color: var(--ink); }
+.lane-label .solo[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+#timeline-scroll { flex: 1; min-width: 0; margin-right: var(--axis-end, 16px); overflow-x: auto; overflow-y: hidden; }
 #timeline-space { position: relative; }
 #assembly-canvas { display: block; position: sticky; left: 0; cursor: crosshair; touch-action: pan-x pan-y; user-select: none; outline-offset: -2px; }
 #assembly-canvas.is-panning { cursor: grabbing; }
-#search-results { position: absolute; z-index: 30; display: flex; flex-direction: column; gap: 1px; max-height: min(320px, 50vh); overflow: auto; padding: 6px; background: var(--pop); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 16px 40px rgba(0,0,0,.55); max-width: calc(100% - 16px); }
+#search-results { position: absolute; z-index: 30; display: flex; flex-direction: column; gap: 1px; overflow: auto; padding: 6px; background: var(--pop); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 16px 40px rgba(0,0,0,.55); }
 #search-results:empty { display: none; }
 #search-results button { flex: none; overflow-wrap: anywhere; text-align: left; width: 100%; font-size: 12.5px; white-space: normal; border-color: transparent; background: transparent; padding: 6px 8px; color: var(--text); line-height: 1.5; }
 #search-results button:hover, #search-results button:focus-visible { background: var(--hover); border-color: transparent; color: var(--ink); }
-#search-results small { display: block; color: var(--dim2); font: 11px var(--mono); margin-top: 2px; }
+#search-results small { display: block; color: var(--dim); font: 12px var(--mono); margin-top: 2px; }
 #search-results .inspect-caption { padding: 4px 8px; }
-@media (max-width: 620px) {
- #assembly-grid { max-height: 260px; }
- #lane-labels { width: 90px; }
- #assembly-toolbar input { max-width: none; }
-}
+@media (max-width: 620px) { #assembly-grid { max-height: 260px; } }
+@media (min-width: 821px) and (max-height: 699px) { #assembly-grid { max-height: 24vh; } }
 
 /* mix panel (opened from the 混音 button) */
 #mix-editor { margin: 0; padding: 0; background: transparent; border: 0; }
@@ -109,7 +130,7 @@ body.timeline-open #assembly-summary { display: none; }
 #mix-status { color: var(--dim); font-size: 12px; margin-top: 8px; }
 #mix-reload { margin-top: 6px; font-size: 12px; }
 
-/* proposing a change to the selected clip; solo audition on a lane */
+/* proposing a change to the selected clip */
 .edit-box { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .edit-title { font-size: 12px; color: var(--dim); margin-bottom: 2px; }
 .edit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--text); }
@@ -118,7 +139,3 @@ body.timeline-open #assembly-summary { display: none; }
 .edit-box textarea:focus { outline: none; border-color: var(--focus); }
 .edit-box input[type=number] { width: 4.6em; background: var(--bg); color: var(--ink); border: 1px solid var(--line2); border-radius: 6px; padding: 3px 6px; font: 12px var(--mono); }
 .edit-box select { padding: 3px 6px; font-size: 12px; }
-.lane-label { position: relative; }
-.lane-label .solo { position: absolute; right: 6px; bottom: 5px; padding: 0 5px; font-size: 10.5px; line-height: 16px; background: transparent; border-color: var(--line2); color: var(--dim); }
-.lane-label.slim .solo { position: static; flex: none; }
-.lane-label .solo[aria-pressed=true] { color: var(--bg); background: var(--ink); border-color: var(--ink); }

@@ -97,7 +97,8 @@ function writeFilm(dir, nm) {
         return <main><Scene/></main>;
       }`);
     write('src/chapters.tsx', "export const CHAPTERS = [{ at:0, name:'引言' }, { at:4, name:'仪表' }];");
-    write('src/vo.ts', "export const LINES = [{ id:'v2', text:'观察读数', start:5, end:8, file:'vo/v2.wav' }];");
+    write('src/vo.ts', `export const LINES = [{ id:'v2', text:'观察读数', start:5, end:8, file:'vo/v2.wav' },
+      { id:'v3', text:'记下数字', start:9, end:10.005 }, { id:'v4', text:'换一只表', start:10.005, end:11 }];`);
     write('src/subs_zh.json', JSON.stringify([{ a: 5, b: 8, t: '温度上升' }]));
     write('src/main.tsx', `
       import { createRoot } from 'react-dom/client';
@@ -131,6 +132,7 @@ async function pageChecks(page, dir, base) {
     const save = async text => {
         assert.equal(await page.locator('#text').evaluate(e => document.activeElement === e), true, 'composer should have focus for ' + text);
         await page.keyboard.insertText(text); await keys('Enter');
+        await page.click('#notes-tab');   // the composer is in every tab, the list only here
         try { await row(text).waitFor(); }
         catch { throw new Error(`「${text}」没有出现在意见列表：页面提示「${await page.textContent('#copied')}」，输入框「${await page.inputValue('#text')}」，页面错误 ${JSON.stringify(errors)}`); }
         await page.waitForFunction(() => !document.querySelector('#text').value && document.activeElement !== document.querySelector('#text'));
@@ -159,6 +161,7 @@ async function pageChecks(page, dir, base) {
         // Click in the middle of the painted voice clip, away from its start.
         const lane = await voiceLane.boundingBox(), canvas = await page.locator('#assembly-canvas').boundingBox();
         await page.mouse.click(canvas.x + canvas.width * 6.5 / 12, lane.y + lane.height / 2);
+        await page.click('#inspect-tab');
         await page.locator('#clip-detail h3').filter({ hasText: 'v2' }).waitFor();
     }
     const url = base + '/__vk/review?' + new URLSearchParams({ page: cut, round: '1', t: '6', fps: '30', panel: 'notes' });
@@ -184,15 +187,15 @@ async function pageChecks(page, dir, base) {
     assert.match(await page.textContent('#note-at'), /00:06\.00–00:07\.00/);
     const range = await save('这一段停久些');
     assert.deepEqual([range.t, range.to], [6, 7]);
-    assert.equal(await row(range.text).locator('.t').innerText(), '00:06.00–00:07.00');
-    // At 6.5s only the saved stretch crosses these pixels. Wait for the inspector's next draw.
+    assert.equal(await row(range.text).locator('.t').innerText(), '0:06–0:07');
+    assert.match(await row(range.text).locator('.t').getAttribute('title'), /^00:06\.00–00:07\.00/);
+    // At 6.5s only the saved stretch is there: a bar beside its mark on the axis, a line in the timeline's ruler.
     await page.waitForFunction(() => {
-        function marked(id, x, y) {
-            const c = document.querySelector(id), rgb = c.getContext('2d').getImageData(Math.floor(x(c.width)), y, 1, 1).data;
-            return rgb[0] > 200 && rgb[1] > 110 && rgb[1] < 195 && rgb[2] < 130;
-        }
-        return marked('#tl', w => 7 + (w - 14) * 6.5 / 12, 3) && marked('#assembly-canvas', w => w * 6.5 / 12, 22);
-    }).catch(e => { throw new Error('Expected a saved range mark at 6.5s on both the scrub bar and timeline', { cause: e }); });
+        const track = document.querySelector('#track').getBoundingClientRect(), x = track.left + track.width * 6.5 / 12;
+        const bar = document.querySelector('.axis-mark .span')?.getBoundingClientRect(), canvas = document.querySelector('#assembly-canvas');
+        const rgb = canvas.getContext('2d').getImageData(Math.floor(canvas.width * 6.5 / 12), 22, 1, 1).data;
+        return bar && bar.left < x && bar.right > x && rgb[0] > 200 && rgb[1] > 200 && rgb[2] > 200;
+    }).catch(e => { throw new Error('Expected a saved range mark at 6.5s on both the axis and the timeline', { cause: e }); });
     console.log('ok  I/O hints, saved range and range marks on both timelines');
 
     await selectVoice(); await page.click('#note-on-clip');
@@ -201,9 +204,16 @@ async function pageChecks(page, dir, base) {
     assert.deepEqual(target.ctx.target, { track: 'voice', kind: 'voice', id: 'v2', ref: 'voice/v2', role: 'voice', label: '观察读数', source: 'vo/v2.wav' });
     await selectVoice(); await page.click('#note-on-clip');
     await page.locator('#note-at').getByRole('button', { name: /去掉.*观察读数/ }).click();
-    const unpinned = await save('只记起点');
-    assert.equal(unpinned.t, 5); assert.equal(unpinned.to, undefined); assert.equal(unpinned.ctx.target, undefined);
+    const unpinned = await save('只记这一刻');
+    near(unpinned.t, 6.5, .1, 'without its clip the note is about the frame on screen'); assert.equal(unpinned.to, undefined); assert.equal(unpinned.ctx.target, undefined);
     console.log('ok  voice-clip target and removing the clip tag');
+
+    // v4 starts 5 ms after the frame on screen, exactly where v3 ends.
+    await page.fill('#assembly-search', '换一只表'); await page.locator('#search-results button').click(); await time(10.01);
+    await keys('m');
+    const between = await save('这句换个说法');
+    assert.equal(between.ctx.target.id, 'v4'); assert.equal(between.ctx.voice?.id, 'v4');
+    console.log('ok  a line picked by its start between two frames is the voice line of the note');
 
     await row(plain.text).locator('.t').click(); await time(6);
     await keys('b'); await overlay.waitFor();
@@ -277,7 +287,7 @@ async function pageChecks(page, dir, base) {
     await reply.waitFor({ timeout: 6500 }); assert.equal(await reply.locator('b').innerText(), '已改');
     await page.click('#round-chip'); await page.click('#round-new'); await page.click('#round-new-confirm');
     await page.waitForURL('**/*round=2*');
-    await page.locator('#prev-title').filter({ hasText: '上一轮 R1 的处理结果' }).waitFor();
+    await page.locator('#prev-title').filter({ hasText: '第 1 轮的处理结果' }).waitFor();
     await page.click('#prev-round summary');
     const previous = page.locator('.prev-row');
     const old = read();

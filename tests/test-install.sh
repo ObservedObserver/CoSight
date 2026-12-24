@@ -31,7 +31,7 @@ try {
     const response = await fetch(base + '/__vk/review');
     assert.equal(response.headers.get('x-vk-review'), '1');
     assert.match(await response.text(), /src="\.\/vk-review\.js"/);
-    for (const file of ['vk-review.js', 'vk-review-dom.js', 'vk-review-worklet.js']) {
+    for (const file of ['vk-review.js', 'vk-review-dom.js', 'vk-review-axis.js', 'vk-review-worklet.js']) {
         const module = await fetch(base + '/__vk/' + file);
         assert.equal(module.status, 200, file);
         assert.match(module.headers.get('content-type'), /javascript/);

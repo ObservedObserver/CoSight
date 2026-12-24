@@ -16,7 +16,7 @@ Run commands beside `video-kit.json`. In this guide, `vk` means the project's `.
 ## Review and revise
 
 1. Run `vk review`, adding `--audio out/mix.wav` for a cut with a mix. Open the complete URL, share it with the reviewer and keep the server running. Use `--blind` for an independent review. Use `vk proxy` when a reviewer needs a video file. Get permission before sending material to an external service.
-2. Read `vk notes`. Before editing, run `vk timeline --note ID` with the full ID or a unique prefix of at least four characters. Check the current target, region and any stale timing proposal. Answer each note with `vk notes --resolve ID --as done --reply "What changed"`. Use `declined` with a reason or `question` with the information you need.
+2. Read `vk notes`. Before editing, run `vk timeline --note ID` with the full ID or a unique prefix of at least four characters. Check the current target, region and any stale timing proposal. Answer each note with `vk notes --resolve ID --as done --reply "What changed"`. Use `declined` with a reason or `question` with the information you need. A note marked `Edited` was changed by the reviewer. Follow its current wording and answer it with the `--seen` value shown. Notes under `Unanswered from` belong to the round before and still need an answer.
 3. Run `vk review` again and check `vk diff` for missed edits or unexpected changes. Stop a server you started with `vk dev --stop` when review ends.
 
 The CLI uses English. Reviewers choose the interface language in the browser. Preserve the original wording of notes and replies.

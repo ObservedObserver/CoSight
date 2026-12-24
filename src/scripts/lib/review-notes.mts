@@ -1,16 +1,17 @@
 import { errorCode } from './errors.mjs';
-import type { TimeChange, Edit, Anchor, DraftNote, ReviewNote, NoteUpdate } from '../../types/review.js';
+import type { TimeChange, Edit, Anchor, DraftNote, ReviewNote, NoteErrorCode, NoteUpdate } from '../../types/review.js';
 import { noteClipTarget } from '../../templates/vk-timeline.mjs';
 import { msg } from './i18n.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sha, writeJsonAtomic } from './core.mjs';
 import { rounds } from './review-rounds.mjs';
 
 export const legacyFile = (root: string) => path.join(root, '.video-kit', 'review-notes.json');
 export const currentRound = (root: string, page: string) => rounds(root, page).at(-1)?.id ?? 0;
-const conflict = (message: string) => Object.assign(new Error(message), { status: 409 });
+const conflict = (message: string, code?: NoteErrorCode) => Object.assign(new Error(message), { status: 409, code });
 
 function pidAlive(pid: number) {
     if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -50,7 +51,7 @@ export async function withReviewLock<T>(root: string, update: () => T) {
                 if (errorCode(probeErr) === 'ENOENT') reclaimed = true;
             }
             if (reclaimed) continue;
-            if (attempt >= 100) throw conflict(msg('notes.locked', file));
+            if (attempt >= 100) throw conflict(msg('notes.locked', file), 'locked');
             await delay(30);
         }
     }
@@ -255,19 +256,45 @@ function cleanNote(n: DraftNote, page: string, round: number, role: string | und
     role = n.role ?? role;
     if (role != null && (typeof role !== 'string' || !role.trim())) throw new Error(msg('notes.roleType'));
     role = role?.trim();
+    if (n.edited != null && (typeof n.edited !== 'string' || !isStamp(n.edited))) throw new Error(msg('notes.edited'));
     const anchor = cleanAnchor(n);
     const id = n.id ?? fallbackNoteId([page, round, role, n.t, n.text, n.audio], anchor, byId);
-    return { id, page, round, t: n.t, text: n.text, ...(role && { role }), ...(n.audio && { audio: n.audio }), ...anchor, at: new Date().toISOString() };
+    return { id, page, round, t: n.t, text: n.text, ...(role && { role }), ...(n.audio && { audio: n.audio }), ...anchor,
+        // Undoing a delete brings the stamp back, so the answer to that wording counts again. Agent notes are never edited.
+        ...(n.edited && !role && { edited: n.edited }), at: new Date().toISOString() };
 }
 
-export function applyNotes(root: string, { page, round, action, notes, role, id }: NoteUpdate) {
+function isStamp(v: string) {
+    const ms = Date.parse(v);
+    return Number.isFinite(ms) && new Date(ms).toISOString() === v;
+}
+
+/** What an edit can change, with the text trimmed: opening a note and saving it as it was must not reopen it. */
+const content = ({ t, text, to, ctx, region, edit, audio }: DraftNote) => ({ t, text: text.trim(), to, ctx, region, edit, audio });
+
+function editNote(old: ReviewNote, draft: DraftNote): ReviewNote {
+    const { page, round, id } = old;
+    if ((draft.id != null && draft.id !== id) || (draft.page != null && draft.page !== page) || (draft.round != null && draft.round !== round)) throw new Error(msg('notes.mismatch'));
+    // The mix that was playing when the note was written is not something the reviewer edits.
+    const next = cleanNote({ ...draft, id, audio: old.audio, edited: undefined }, page, round, undefined, new Map());
+    // Notes saved through an older server were never cleaned, so the draft may match only as it was sent.
+    if ([next, { ...draft, audio: old.audio }].some(n => isDeepStrictEqual(content(old), content(n)))) return old;
+    // The stamp names this version of the note, so it has to move even when two edits share a millisecond.
+    const edited = new Date(Math.max(Date.now(), (Date.parse(old.edited ?? '') || 0) + 1)).toISOString();
+    return { ...next, text: next.text.trim(), at: old.at, edited };
+}
+
+/** `notes`: what an append or update stored, so that the page can tell it from what it reads back a moment later. */
+export function applyNotes(root: string, { page, round, action, notes, role, id, note: draft, seen }: NoteUpdate) {
     if (typeof page !== 'string' || !Number.isSafeInteger(round) || round < 0) throw new Error(msg('notes.cut'));
-    if (round !== currentRound(root, page)) throw conflict(msg('notes.ended'));
+    if (round !== currentRound(root, page)) throw conflict(msg('notes.ended'), 'round');
     migrateNotes(root);
     role = role?.trim() || undefined;
     const file = reviewerFile(root, page, round, role);
     const all = role ? (fs.existsSync(file) ? readBatch(file) : []) : readLegacy(file);
     const byId = new Map(all.map(n => [n.id, n]));
+    let changed = 0;
+    const stored: ReviewNote[] = [];
     if (action === 'append') {
         if (!Array.isArray(notes)) throw new Error(msg('notes.batch'));
         for (const n of notes) {
@@ -276,20 +303,32 @@ export function applyNotes(root: string, { page, round, action, notes, role, id 
             const note = cleanNote(n, page, round, role, byId);
             const old = byId.get(note.id);
             const anchors = (x: ReviewNote) => JSON.stringify([x.to ?? null, x.ctx ?? null, x.region ?? null, x.edit ?? null]);
-            if (old && (['page', 'round', 'role', 't', 'text', 'audio'].some(k => old[k as keyof ReviewNote] !== note[k as keyof ReviewNote]) || anchors(old) !== anchors(note))) throw conflict(msg('notes.used') + note.id);
-            if (!old) byId.set(note.id, note);
+            if (old && (['page', 'round', 'role', 't', 'text', 'audio'].some(k => old[k as keyof ReviewNote] !== note[k as keyof ReviewNote]) || anchors(old) !== anchors(note))) throw conflict(msg('notes.used') + note.id, 'used');
+            if (!old) { byId.set(note.id, note); changed++; }
+            stored.push(old ?? note);
         }
     } else if (action === 'delete') {
         if (typeof id !== 'string' || !id) throw new Error(msg('notes.deleteId'));
         const old = byId.get(id);
-        if (old && (old.page !== page || old.round !== round)) throw conflict(msg('notes.wrongRound'));
-        byId.delete(id);
-    } else throw conflict(msg('notes.refresh'));
+        if (old && (old.page !== page || old.round !== round)) throw conflict(msg('notes.wrongRound'), 'round');
+        if (old && seen != null && seen !== (old.edited ?? '')) throw conflict(msg('notes.stale'), 'stale');
+        if (byId.delete(id)) changed++;
+    } else if (action === 'update') {
+        if (typeof id !== 'string' || !id || !draft || typeof draft !== 'object') throw new Error(msg('notes.updateId'));
+        const old = byId.get(id);
+        if (role || draft.role || (!old && readNotes(root, page, round).some(n => n.id === id))) throw Object.assign(new Error(msg('notes.agentOnly')), { status: 403, code: 'owner' satisfies NoteErrorCode });
+        if (!old) throw conflict(msg('notes.gone'), 'gone');
+        if (old.page !== page || old.round !== round) throw conflict(msg('notes.wrongRound'), 'round');
+        if ((seen ?? '') !== (old.edited ?? '')) throw conflict(msg('notes.stale'), 'stale');
+        const next = editNote(old, draft);
+        if (next !== old) { byId.set(id, next); changed++; }
+        stored.push(next);
+    } else throw conflict(msg('notes.refresh'));   // no code: this is how a page tells an older server (see NoteErrorCode)
     const creating = !fs.existsSync(file);
-    if (byId.size !== all.length || (action === 'append' && creating)) {
+    if (changed || (action === 'append' && creating)) {
         if (role) writeBatch(file, page, round, role, [...byId.values()]);
         else writeJsonAtomic(file, [...byId.values()]);
     }
     if (role && creating && action === 'append') updateCatalog(root);
-    return { changed: Math.abs(byId.size - all.length) };
+    return { changed, notes: stored };
 }

@@ -27,7 +27,7 @@ const json = (name, data) => fs.writeFileSync(path.join(dir, name), JSON.stringi
 wav('mix.wav', 10); wav('a.wav', .8); wav('b.wav', .6); wav('c.wav', .5);
 const lines = [
     { id: 'line-a', text: '第一句声音', at: .4, start: .6, end: 1, dur: .4, wav_dur: .8, file: 'a.wav', take: 'take-one' },
-    { id: 'line-b', text: '第二句声音', at: 1.2, start: 1.3, end: 1.7, dur: .4, wav_dur: .6, file: 'b.wav', take: 'take-one' },
+    { id: 'line-b', text: '第二句声音', at: 1.205, start: 1.3, end: 1.7, dur: .4, wav_dur: .6, file: 'b.wav', take: 'take-one' },
     { id: 'line-c', text: '不同录音的月亮', at: 4.2, start: 4.3, end: 4.6, dur: .3, wav_dur: .5, file: 'c.wav', take: 'take-two' },
 ];
 json('voice.json', { speed: 2, lines }); json('meta.json', { lines: lines.map(l => ({ ...l, who: l.id === 'line-c' ? 'T' : 'N' })) });
@@ -76,19 +76,20 @@ try {
     await page.fill('#assembly-search', '不同录音'); await page.locator('#search-results button').click();
     await page.waitForFunction(() => document.querySelector('#time').textContent.startsWith('00:04.20'));
     ok('audio times remain on the film clock (no double speed conversion)', (await page.locator('#clip-detail').textContent()).includes('00:04.20 – 00:04.70'));
-    await page.selectOption('#timeline-zoom', '32');
+    ok('picking a result leaves the notes open', await page.locator('#notes-pane').isVisible() && !(await page.locator('#inspect-pane').isVisible()));
+    await page.selectOption('#timeline-zoom', '2');
     const dims = await page.locator('#timeline-scroll').evaluate(e => ({ scroll: e.scrollWidth, width: e.clientWidth, left: e.scrollLeft }));
-    ok('zoom expands timeline and centers the playhead', dims.scroll >= dims.width * 31 && dims.left > 0);
+    ok('showing 2 of 10 seconds expands the timeline around the playhead', Math.abs(dims.scroll - dims.width * 5) < 5 && dims.left > 0);
     const timeline = page.locator('#timeline-scroll');
     const view = () => timeline.evaluate(e => ({ width: e.clientWidth, full: e.scrollWidth, left: e.scrollLeft, x: e.getBoundingClientRect().left, y: e.getBoundingClientRect().top }));
-    await page.click('#timeline-fit');
+    await page.selectOption('#timeline-zoom', { label: '显示全片' });
     const fit = await view();
     await page.click('#timeline-zoom-in');
     const enlarged = await view();
     await page.click('#timeline-zoom-out');
     const reduced = await view();
     ok('visible zoom buttons enlarge and shrink the time scale', fit.left === 0 && fit.full === fit.width && enlarged.full > fit.full && reduced.full < enlarged.full);
-    await page.selectOption('#timeline-zoom', '4');
+    await page.selectOption('#timeline-zoom', '2');
     const beforeWheel = await view();
     const pointerX = Math.round(beforeWheel.width * .72);
     const pointer = { clientX: Math.round(beforeWheel.x) + pointerX, clientY: Math.round(beforeWheel.y) + 12 };
@@ -100,6 +101,7 @@ try {
         const after = await view();
         ok(modifier + ' wheel magnifies around the time under the pointer', Math.abs(timeAtPointer(before) - timeAtPointer(after)) < .02);
     }
+    ok('a length between the steps is named', /^显示 [\d.]+ 秒$/.test(await page.locator('#timeline-zoom').evaluate(e => e.selectedOptions[0].textContent)));
     const beforePan = await view();
     await page.mouse.move(pointer.clientX, pointer.clientY);
     await page.mouse.wheel(85, 0);
@@ -121,6 +123,7 @@ try {
     await page.click('#assembly-search');   // results close after a pick; focusing the box reopens them
     await page.locator('#search-results button').click();
     await page.waitForFunction(() => document.querySelector('#time').textContent.startsWith('00:04.20'));
+    await page.click('#inspect-tab');
     await page.getByRole('button', { name: '放大到此片段' }).click();
     const fitted = await view();
     const visibleSeconds = 10 * fitted.width / fitted.full;
@@ -128,8 +131,7 @@ try {
     await page.fill('#assembly-search', 'm');
     ok('typing M in search does not switch to notes', await page.locator('#inspect-pane').isVisible());
     await page.locator('#assembly-canvas').focus(); await page.keyboard.press('m');
-    ok('M opens notes from the inspector', await page.locator('#notes-pane').isVisible() && await page.locator('#text').evaluate(e => e === document.activeElement));
-    await page.click('#inspect-tab');
+    ok('M starts a note without closing the details', await page.locator('#inspect-pane').isVisible() && await page.locator('#text').evaluate(e => e === document.activeElement));
     await page.locator('#assembly-canvas').focus(); await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => document.querySelector('#time').textContent.startsWith('00:04.22'));
     ok('frame step still uses the output frame rate', true);
@@ -137,8 +139,41 @@ try {
     await page.waitForFunction(() => document.querySelector('#audio').currentTime > 4.5);
     await page.click('#play');
     ok('synchronized audio playback remains functional', await page.locator('#audio').evaluate(e => e.paused && e.currentTime > 4.5));
+
+    // A click on a clip names it for the note being written. The rail stays where it is.
+    await page.click('#notes-tab');
+    await page.evaluate(() => { window.picks = []; addEventListener('vk-clip-picked', e => picks.push(e.detail && e.detail.ref)); });
+    await page.selectOption('#timeline-zoom', { label: '显示全片' });
+    const laneAt = async (name, seconds) => {
+        const lane = await page.locator('.lane-label').filter({ hasText: name }).first().boundingBox(), track = await page.locator('#assembly-canvas').boundingBox();
+        await page.mouse.click(track.x + track.width * seconds / 10, lane.y + lane.height * .6);
+    };
+    await laneAt('镜头', 6); await laneAt('配乐', 6);
+    const picks = await page.evaluate(() => window.picks);
+    ok('a shot can be the subject of a note, the music bed cannot', picks.length === 2 && picks[0] === 'shots/shot-b' && picks[1] === null);
+    ok('clicking clips keeps the notes open', await page.locator('#notes-pane').isVisible());
+
+    // The view follows playback until the reviewer scrolls it, then again from the next jump or play.
+    const left = () => timeline.evaluate(e => e.scrollLeft);
+    const head = () => page.evaluate(() => document.querySelector('#locate-playhead').hidden);
+    await page.selectOption('#timeline-zoom', '2');
+    const start = await left();
+    await page.click('#play');
+    await page.waitForFunction(from => document.querySelector('#timeline-scroll').scrollLeft > from + 100, start);
+    ok('the timeline turns the page during playback', await head());
+    await timeline.evaluate(e => { e.scrollLeft = 0; });
+    await page.waitForTimeout(500);
+    ok('a timeline scrolled by hand stays put and offers the way back', await left() === 0 && !(await head()));
+    await page.click('#play');
+    await page.waitForTimeout(250);
+    ok('pausing does not pull it back', await left() === 0);
+    await page.keyboard.press('Home');
+    await page.locator('#assembly-canvas').focus(); await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('#locate-playhead').hidden);
+    ok('a jump brings the playhead back into view', await left() > 0);
     await page.setViewportSize({ width: 390, height: 844 });
-    ok('narrow layout avoids horizontal page overflow', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    ok('narrow layout avoids horizontal page overflow', true);
     await page.route('**/' + file, route => route.fulfill({ status: 404 })); await page.reload();
     await page.waitForFunction(() => document.querySelector('#inspect-status')?.textContent.includes('不可用'));
     ok('missing detail data leaves the player usable', await page.locator('#play').isVisible());
@@ -186,9 +221,9 @@ try {
     ok('missing files show the HTTP failure', true);
     await page.goto(url.replace('&audio=/mix.wav', ''));
     await page.waitForFunction(() => document.querySelector('#time').textContent.endsWith('00:10.00'));
-    // P0-1: paused page must not spin rAF or reallocate the track canvas backing store
+    // P0-1: paused page must not spin rAF or reallocate the timeline canvas backing store
     const idleCheck = await page.evaluate(() => new Promise(resolve => {
-        const tl = document.getElementById('tl');
+        const tl = document.getElementById('assembly-canvas');
         let rafCalls = 0, widthSets = 0;
         const origRaf = window.requestAnimationFrame;
         window.requestAnimationFrame = function (...a) { rafCalls++; return origRaf.apply(this, a); };
@@ -204,7 +239,7 @@ try {
             resolve({ rafCalls, widthSets });
         }, 250);
     }));
-    ok('paused review page does not spin rAF or reallocate track canvas', idleCheck.rafCalls === 0 && idleCheck.widthSets === 0);
+    ok('paused review page does not spin rAF or reallocate the timeline canvas', idleCheck.rafCalls === 0 && idleCheck.widthSets === 0);
     // P0-1: slow setFrame coalesces rapid seeks and never drops the final target frame
     const coalesced = await page.evaluate(async () => {
         const win = document.getElementById('frame').contentWindow;
@@ -224,6 +259,136 @@ try {
     await page.click('#play');
     await page.waitForFunction(() => !document.querySelector('#time').textContent.startsWith('00:00.00'));
     ok('intentionally silent reviews still play', (await page.locator('#audio-status').textContent()).includes('未配置音频'));
+
+    // A second page: how the timeline looks, and how it stands beside notes and other panels.
+    const tab = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1400, height: 900 } });
+    tab.on('pageerror', e => errors.push(e.message));
+    await tab.addInitScript(() => {
+        window.ready = 0; window.refuse = null;
+        addEventListener('vk-script', () => { window.ready++; });
+        addEventListener('vk-note-edit', e => { if (window.refuse === null) return; window.sent = e.detail.edit; e.stopImmediatePropagation(); if (window.refuse) e.preventDefault(); });
+    });
+    await tab.goto(url);
+    await tab.waitForFunction(() => document.querySelector('#mix-summary')?.textContent.includes('3 段配音'));
+    await tab.selectOption('#timeline-zoom', { label: '显示全片' });
+
+    // line-b starts at 1.205 s, between two frames, and the picture shows the one before it.
+    await tab.fill('#assembly-search', '第二句声音'); await tab.locator('#search-results button').click();
+    await tab.click('#inspect-tab');
+    await tab.waitForFunction(() => document.querySelector('#now-time').textContent.startsWith('00:01.2'));
+    ok('a line that starts between two frames is under the playhead once picked', (await tab.locator('#active-clips').textContent()).includes('第二句声音'));
+
+    // The page can refuse a proposal while another note is unfinished. The new wording must still be there afterwards.
+    await tab.getByRole('button', { name: '改文字', exact: true }).click();
+    const wording = tab.locator('.edit-box textarea');
+    await wording.fill('第二句的新写法');
+    await tab.evaluate(() => { window.refuse = true; });
+    await tab.getByRole('button', { name: '提交改动' }).click();
+    ok('a refused proposal keeps its text box open', await wording.isVisible() && await wording.inputValue() === '第二句的新写法');
+    await tab.evaluate(() => { window.refuse = false; });
+    await tab.getByRole('button', { name: '提交改动' }).click();
+    ok('an accepted proposal closes its text box', await wording.isHidden());
+
+    // Wording that has not been sent outlives everything that draws the details again.
+    const asks = () => tab.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    const pick = async text => { await tab.fill('#assembly-search', text); await tab.locator('#search-results button').first().click(); };
+    const setTitle = async (label, end) => {
+        await tab.evaluate(([label, end]) => {
+            const film = document.getElementById('frame').contentWindow, tracks = film.__reviewDetails.tracks.filter(t => t.id !== 'titles');
+            if (label) tracks.push({ id: 'titles', label: '标题', kind: 'text', clips: [{ id: 'title-a', label, start: 4, end }] });
+            film.__reviewDetails = { ...film.__reviewDetails, tracks };
+        }, [label, end]);
+        await tab.waitForTimeout(250);
+    };
+    const reword = tab.getByRole('button', { name: '改文字', exact: true });
+    ok('sent wording does not hold up leaving the page', !await asks());
+    await setTitle('原来的标题', 8);
+    await pick('原来的标题');
+    await reword.click();
+    ok('an opened text box holds nothing up yet', !await asks());
+    const reload = async () => {
+        await tab.evaluate(() => { const film = document.getElementById('frame').contentWindow; film.__reviewDetails = { ...film.__reviewDetails }; });
+        await tab.waitForTimeout(250);
+    };
+    await reload();
+    ok('and stays open, with the keys, when the timeline reloads', await wording.isVisible() && await wording.evaluate(e => e === document.activeElement));
+    await wording.fill('标题的新写法');
+    await wording.evaluate(e => { e.setSelectionRange(2, 2); window.typedIn = e; });
+    ok('leaving with unsent wording asks first', await asks());
+    await reload();
+    ok('a timeline that reloads the same clip leaves the text box alone', await wording.evaluate(e => e === window.typedIn && e === document.activeElement && e.selectionStart === 2));
+    await setTitle('改过的标题', 9);
+    ok('a clip that changed gets new details around the same wording', (await tab.locator('#clip-detail').textContent()).includes('改过的标题') &&
+        await wording.isVisible() && await wording.inputValue() === '标题的新写法' && await wording.evaluate(e => e === document.activeElement && e.selectionStart === 2));
+    await pick('第二句声音');
+    ok('another clip has its own wording', !await wording.isVisible() && await asks());
+    await pick('改过的标题');
+    ok('and coming back finds the first one', await wording.isVisible() && await wording.inputValue() === '标题的新写法');
+    await tab.evaluate(() => { window.refuse = false; });
+    await tab.getByRole('button', { name: '提交改动' }).click();
+    ok('it is sent against what the clip says now', await tab.evaluate(() => window.sent?.from === '改过的标题' && window.sent?.to === '标题的新写法') && await wording.isHidden() && !await asks());
+    await tab.evaluate(() => { window.refuse = null; });
+    await reword.click(); await wording.fill('不要了');
+    await tab.locator('.edit-box').getByRole('button', { name: '取消', exact: true }).click();
+    await pick('第二句声音'); await pick('改过的标题');
+    ok('cancelled wording is gone', !await wording.isVisible() && !await asks());
+    await reword.click(); await wording.fill('这一条的片段没了');
+    await setTitle();
+    ok('wording for a clip that is gone cannot hold up leaving', !await asks());
+    await pick('第二句声音');
+    await tab.evaluate(() => { window.refuse = null; });
+
+    const pixels = (x, y, w, h) => tab.evaluate(([x, y, w, h]) => {
+        const c = document.querySelector('#assembly-canvas');
+        return { data: [...c.getContext('2d').getImageData(x, y, w, h).data], width: c.width };
+    }, [x, y, w, h].map(Math.round));
+    const strip = await tab.locator('#assembly-canvas').boundingBox();
+    const shotTop = Math.round((await tab.locator('.lane-label').filter({ hasText: '镜头' }).boundingBox()).y - strip.y);
+    // Away from tick marks, labels and clip edges. The separator is the first row of a lane.
+    const column = (await pixels(strip.width * .67, 0, 1, shotTop + 1)).data.filter((_, i) => i % 4 === 3);
+    ok('lane names line up with the lanes', column.at(-1) > 0 && column.at(-2) === 0);
+    const [edge] = (await pixels(strip.width * .67, shotTop + 4, 1, 1)).data, [fill] = (await pixels(strip.width * .67, shotTop + 8, 1, 1)).data;
+    ok('a shot has an edge, a faint one', edge - fill >= 18 && edge - fill <= 28);
+
+    // A note just right of 0:00 sits below the digits.
+    const inkRows = async () => {
+        const { data } = await pixels(4, 0, 30, shotTop), rows = [];
+        for (let y = 0; y < shotTop; y++) if (Array.from({ length: 30 }, (_, x) => data[(y * 30 + x) * 4 + 3]).some(a => a > 60)) rows.push(y);
+        return rows;
+    };
+    await tab.click('#notes-tab');
+    await tab.locator('#assembly-canvas').click({ position: { x: 16, y: 6 } });
+    await tab.waitForFunction(() => /^00:00\.[01]/.test(document.querySelector('#time').textContent));
+    await tab.fill('#text', '开头的意见'); await tab.keyboard.press('Enter'); await tab.locator('.note').first().waitFor();
+    await tab.keyboard.press(']');   // the playhead is a line over the whole ruler: move it to the next cut
+    await tab.waitForTimeout(250);
+    const rows = await inkRows(), gap = rows.findIndex((y, i) => i && y - rows[i - 1] > 1);
+    ok('a note in the ruler leaves the time readable', gap > 0 && rows[gap] - rows[gap - 1] >= 4);
+
+    // A film without narration or chapters still says when its timeline is there and when its length changes.
+    const silent = await browser.newPage({ locale: 'zh-CN' });
+    await silent.addInitScript(() => { window.ready = 0; addEventListener('vk-script', () => { window.ready++; }); });
+    await silent.goto(url.replace(/&audio=.*$/, ''));
+    await silent.waitForFunction(() => window.ready > 0, null, { timeout: 5000 }).catch(() => {});
+    ok('a film without narration announces its timeline once', await silent.evaluate(() => window.ready) === 1);
+    await silent.close();
+
+    // 1600×900 zoomed to 150%.
+    await tab.setViewportSize({ width: 1067, height: 600 });
+    await tab.waitForTimeout(250);
+    const layout = () => tab.evaluate(() => {
+        const box = s => document.querySelector(s).getBoundingClientRect();
+        return { row: box('#row').height, grid: box('#assembly-grid').height, search: box('#timeline-search').width, input: box('#assembly-search'), main: box('#main') };
+    });
+    const small = await layout();
+    ok('in a small window the controls take one row and the tracks scroll', small.row < 50 && small.grid <= 600 * .24 + 1 && small.search <= 30);
+    await tab.click('#timeline-search');
+    const typing = await layout();
+    ok('the search box opens over the row', typing.input.width >= 160 && typing.input.left >= typing.main.left && typing.input.right <= typing.main.right && typing.row === small.row);
+    await tab.fill('#assembly-search', '月亮镜头'); await tab.locator('#search-results button').click();
+    await tab.waitForFunction(() => document.querySelector('#time').textContent.startsWith('00:04.00'));
+    ok('search works from the small box and closes after a pick', (await layout()).input.width <= 30);
+    await tab.close();
     ok('no JavaScript exceptions throughout inspection', errors.length === 0);
     console.log(`${passed} checks passed`);
 } finally {

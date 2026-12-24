@@ -97,7 +97,7 @@ async function checkClocks(browser, origin) {
             await page.click('#save');
             const [note] = (await posted).postDataJSON().notes;
             ok('a note displayed as 3.33 s retains the exact time of frame 200',
-                note.t === expected / fps && note.ctx?.shot?.id === id && (await page.textContent('.note .t')) === '00:03.33');
+                note.t === expected / fps && note.ctx?.shot?.id === id && (await page.textContent('.note .t')) === '0:03');
             await page.keyboard.press('[');
             await page.waitForFunction(() => document.querySelector('#frame').contentWindow.__director.frame === 0);
             await page.click('.note .t');
@@ -135,7 +135,7 @@ try {
     await page.click('#notes-tab');
     await page.fill('#text', '这个绿色太刺眼');
     await page.click('#save');
-    await page.waitForFunction(() => /已存入项目/.test(document.getElementById('copied').textContent), null, { timeout: 5000 });
+    await page.waitForFunction(() => /已记到第/.test(document.getElementById('copied').textContent), null, { timeout: 5000 });
     await page.keyboard.press('ArrowRight'); // frame step still works after saving
     r = await vk('notes');
     ok('notes: the agent reads what the user wrote, with the film time', /review notes: 1/.test(r.out) && /00:04\.00  这个绿色太刺眼/.test(r.out), r.out);
@@ -152,7 +152,10 @@ try {
     ok('regenerating unchanged review reuses round', (await vk('review')).out.includes('round=1'));
     fs.appendFileSync(cd, '\n// revised cut\n');
     ok('changed film starts fresh round', (await vk('review')).out.includes('round=2'));
-    ok('current agent notes exclude old feedback', (await vk('notes')).out.includes('none saved'));
+    r = await vk('notes');
+    ok('a note the last round left unanswered is still listed', /Unanswered from R1\]\n\[R1\] .*这个绿色太刺眼/.test(r.out), r.out);
+    await vk('notes', '--resolve', /#(\w{8})/.exec(r.out)[1], '--as', 'done');
+    ok('current agent notes exclude answered feedback', (await vk('notes')).out.includes('none saved'));
     ok('history retains labeled feedback', (await vk('notes', '--history')).out.includes('[R1] 00:04.00'));
     const oldWrite = await page.request.post(new URL('/__vk/notes',url).href, {data:{page:'', round:1, notes:[]}});
     ok('stale review cannot rewrite archived feedback', oldWrite.status() === 409);
@@ -166,7 +169,7 @@ try {
     await page.waitForURL('**/*round=3*');
     await page.fill('#text','第三轮');
     await page.click('#save');
-    await page.waitForFunction(() => document.getElementById('copied').textContent.includes('已存入项目'));
+    await page.waitForFunction(() => document.getElementById('copied').textContent.includes('已记到第'));
     ok('manual round has its own agent feedback', (await vk('notes')).out.includes('[R3]'));
     await checkClocks(browser, new URL(url).origin);
     await browser.close();

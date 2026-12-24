@@ -177,12 +177,13 @@ async function browserChecks(base) {
         await page.locator('.lane-label').first().waitFor();
         return page.evaluate(() => document.querySelector('#frame').contentWindow.__reviewAuto);
     }
-    const expected = [['章节', 2], ['镜头', 3], ['配音', 2], ['配乐', 1], ['字幕', 2], ['标题', 3], ['注释', 2]];
+    const expected = [['镜头', 3], ['配音', 2], ['配乐', 1], ['字幕', 2], ['标题', 3], ['注释', 2]];
     const lanes = async () => (await page.evaluate(readLanes)).map(l => [l.label, l.count]);
     ok('film probe matches its director without import problems', await open('film'), { ok: true, reason: '', problems: [] });
     ok('timeline lane order and clip counts', await lanes(), expected);
     const heights = await page.locator('.lane-label').evaluateAll(rows => rows.map(r => r.getBoundingClientRect().height));
-    ok('voice and shot lanes have more room than text lanes', heights[2] > heights[3] && heights[1] > heights[4]);
+    ok('voice and shot lanes have more room than text lanes', heights[1] > heights[2] && heights[0] > heights[3]);
+    ok('chapters stay searchable without a lane', (await inspectClip(page, 'chapter-2', '章节')).start, 4);
     // Sample inside the voice lane, below labels and off the waveform's centre line.
     // The tall, loud bars cross this row. Silence in the same clip does not.
     const painted = await page.evaluate(() => {

@@ -1,4 +1,4 @@
-import { errorMessage, errorStatus, errorCode } from './scripts/lib/errors.mjs';
+import { errorBody, errorMessage, errorStatus, errorCode } from './scripts/lib/errors.mjs';
 import type { ReviewRound } from './types/review.js';
 import type { Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -14,6 +14,8 @@ import { msg, withReviewLanguage, UI_FILES } from './scripts/lib/i18n.mjs';
  * GET  /__vk/round?page=…&round=N → playback resources without notes for a blind review
  * GET  /__vk/font/…  → the review page's Latin UI fonts, from the project's own @fontsource packages
  * POST /__vk/notes   { page, notes: [{ t, text, audio? }] } with action append/delete/new, scoped to the selected round
+ *                    { page, round, action: 'update', id, note, seen } → the reviewer changes one of their own notes
+ *                    Both answer { changed, notes }: the notes as they were stored
  * GET  /__vk/takes?page=…            → the cut's voice takes (recorded on the review page), with display waveforms
  * POST /__vk/takes?page=…            audio/wav body + x-vk-take header (URI-encoded JSON) → saves a take
  * POST /__vk/takes/update            { page, id, status?, note? } → the user's keep / delete / restore
@@ -455,7 +457,7 @@ export default function videoKit(): Plugin {
                                 const { page, round } = payload;
                                 if (typeof page !== 'string') throw new Error('expected page');
                                 const history = rounds(root, page);
-                                if (round !== (history.at(-1)?.id ?? 0)) throw jsonError(409, msg('api.ended'));
+                                if (round !== (history.at(-1)?.id ?? 0)) throw Object.assign(jsonError(409, msg('api.ended')), { code: 'round' });
                                 const media = roundPlayback(root, page, history, round).media;
                                 const next = startRound(root, page, null, true, media);
                                 // freeze what the new round reviews, as `vk review` does, so the round after can be compared with it
@@ -472,7 +474,7 @@ export default function videoKit(): Plugin {
                             });
                             send(200, reply);
                         } catch (e) {
-                            send(errorStatus(e, 400), { error: errorMessage(e) });
+                            send(errorStatus(e, 400), errorBody(e));
                         }
                     });
                 } catch (e) {
