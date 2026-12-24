@@ -5,8 +5,10 @@ import path from 'node:path';
 import http from 'node:http';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { authorRows, bands, following, markWidth, marks, preview, stretches, MIN_STRETCH } from '../templates/vk-review-axis.js';
+import { pageModule } from './page-module.mjs';
 import { translate } from '../templates/vk-review-i18n.mjs';
+
+const { authorRows, bands, following, markWidth, marks, preview, stretches, MIN_STRETCH } = await pageModule('vk-review-axis.js');
 
 const note = (t, role, extra) => ({ id: `${role ?? 'me'}-${t}`, t, text: 'note', ...(role && { role }), ...extra });
 const at = (total, width = 1120) => t => t / total * width;

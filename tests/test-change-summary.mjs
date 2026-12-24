@@ -1,8 +1,10 @@
 // What the 改动 tab says about a diff: one hunk taken apart, and nothing claimed that the diff does not show.
 import assert from 'node:assert/strict';
-import { describeRow, describeSummary, rowTitle, summarizeChanges, wordEdit } from '../templates/vk-review-compare.js';
+import { pageModule } from './page-module.mjs';
 import { buildHunks } from '../scripts/lib/diff.mjs';
 import { translate } from '../templates/vk-review-i18n.mjs';
+
+const { describeRow, describeSummary, rowTitle, summarizeChanges, wordEdit } = await pageModule('vk-review-compare.js');
 
 const zh = (key, ...args) => translate('zh', key, ...args), en = (key, ...args) => translate('en', key, ...args);
 const none = { shots: [], chapters: [], lines: [] };
