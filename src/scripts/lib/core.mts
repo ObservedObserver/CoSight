@@ -183,9 +183,14 @@ export async function pool<T, R>(items: T[], n: number, fn: (item: T, index: num
 }
 
 /** Run a command; resolves { code, out (Buffer), err } whatever the exit code. */
+/**
+ * The Linux binary of ffmpeg-static is linked statically, and crashes when the C library loads the system's character set
+ * modules into it. That happens on every MPEG-TS file, which is what many cameras record. Without them it reads the file.
+ */
+const calm = (cmd: string) => (process.platform === 'linux' && /ffmpeg-static/.test(cmd) ? { env: { ...process.env, GCONV_PATH: '/nonexistent' } } : {});
 export function exec(cmd: string, args: string[], opts = {}) {
     return new Promise<{ code: number | null; out: Buffer; err: string }>((res, reject) => {
-        const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
+        const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...calm(cmd), ...opts });
         const out: Buffer[] = [];
         let err = '';
         p.once('error', reject);

@@ -150,6 +150,8 @@ export function resolveCut(doc: CutDoc): ResolvedCut {
         while (b < same.length - 1 && same[b + 1].media === media && same[b + 1].in! >= same[b].out!) b++;
         return same.slice(a, b + 1);
     };
+    /** The take a moment hangs on. When its clip is gone, that is what cutting words out left of it, and nothing else. */
+    const home = (ref: string | undefined, media: string) => take(ref, media) ?? take(spine.find(c => c.part !== undefined && c.track + '/' + c.part === ref)?.ref, media) ?? (ref === undefined ? spine : []);
     /** Film frame of a moment; null when the cut no longer contains it. Ends count as inside the clip they end. */
     const find = (m: Moment, end: boolean): number | null => {
         if (typeof m === 'number') return m;
@@ -159,9 +161,7 @@ export function resolveCut(doc: CutDoc): ResolvedCut {
             return c ? c[m.edge ?? 'start'] + offset : null;
         }
         const has = (c: PlacedClip) => c.media === m.media && (m.mid !== undefined ? c.in! <= m.mid && m.mid < c.out! : end ? c.in! < m.src && m.src <= c.out! : c.in! <= m.src && m.src < c.out!);
-        const own = take(m.clip, m.media), hits = (own ?? spine).filter(has);
-        // its clip was replaced by one of another name: that is only clear when a single clip has these words
-        const c = own ? hits.find(c => c.ref === m.clip) ?? hits[0] : hits.length === 1 || (m.clip === undefined && hits.length) ? hits[0] : undefined;
+        const hits = home(m.clip, m.media).filter(has), c = hits.find(c => c.ref === m.clip) ?? hits[0];
         if (!c) return null;
         const f = Math.max(c.start, Math.min(c.end, filmFrame(c, m.src)));
         // a clip runs on for a moment after its last word, and what is held until that word goes with it
@@ -173,7 +173,7 @@ export function resolveCut(doc: CutDoc): ResolvedCut {
         // the first words it was attached to are gone but a later part is still there
         if (start === null && isSource(c.at) && isSource(c.to) && c.at.media === c.to.media) {
             const { media, src } = c.at, to = c.to.src;
-            const rest = (take(c.at.clip, media) ?? (c.at.clip === undefined ? spine : [])).filter(s => s.media === media && s.in! < to && s.out! > src).sort((a, b) => a.start - b.start)[0];
+            const rest = home(c.at.clip, media).filter(s => s.media === media && s.in! < to && s.out! > src).sort((a, b) => a.start - b.start)[0];
             if (rest) {
                 start = Math.max(rest.start, filmFrame(rest, src)) + (c.at.offset ?? 0);
                 problems.push({ ref, code: 'late-start', message: 'the words it should start on are gone, it now starts with the ones after them' });

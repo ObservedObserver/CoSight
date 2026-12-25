@@ -68,7 +68,7 @@ ffmpeg -i clip.mp4 -an -c copy -bsf:v h264_metadata=transfer_characteristics=13 
 
 For HEVC, replace `h264_metadata` with `hevc_metadata` and add `-tag:v hvc1`. For AV1, use `av1_metadata`. Changing only the MP4 container tag has no effect on H.264. HDR clips need tone mapping first.
 
-Do this before grading. Retagging changes the picture in both the review page and the export, so leave the clips of an approved film as they are.
+Do this only for films rendered on a Mac: on Linux the retagged clip shifts and the original does not. Do this before grading. Retagging changes the picture in both the review page and the export, so leave the clips of an approved film as they are.
 
 ## React runtime
 

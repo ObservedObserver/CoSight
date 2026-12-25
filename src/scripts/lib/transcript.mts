@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { CutDoc, CutMedia, PlacedClip } from '../../types/cut.js';
 import { CutError } from '../../templates/vk-cut.mjs';
-import { exec, readJson, run, tc } from './core.mjs';
+import { exec, readJson, run, shown, tc } from './core.mjs';
 import { KIT_DIR } from './env.mjs';
 import { FRAME_BYTES, RATE } from './footage.mjs';
 
@@ -89,11 +89,17 @@ export function parseTranscript(text: string, lang: string): Transcript {
 
 /** Transcripts are part of the film, not of the cache: captions and every quote depend on them. */
 export const transcriptFile = (root: string, id: string) => path.join(root, 'transcripts', `${id}.json`);
+/** People correct these by hand. A slip of the pen must not look like a source nobody has transcribed yet. */
+function current(file: string): Transcript | null {
+    let text: string;
+    try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
+    try { return JSON.parse(text); } catch (e) { throw new CutError('transcript', `${shown(file)} is not valid JSON: ${(e as Error).message}. Correct it, or move it away to have the footage transcribed again`); }
+}
 const olderDir = (root: string) => path.join(root, 'transcripts', 'older');
 const fits = (t: Transcript | null, m: CutMedia) => !!t && Array.isArray(t.words) && !(t.mark && m.mark && t.mark !== m.mark) && (t.track ?? 1) === (m.track ?? 1) && !(t.asked && t.asked !== (m.lang ?? 'en-US'));
 /** The transcript of a source as it is now. One set aside earlier fits again after a relink or a language is undone. */
 export function readTranscript(root: string, id: string, m: CutMedia): Transcript | null {
-    const now = readJson<Transcript>(transcriptFile(root, id));
+    const now = current(transcriptFile(root, id));
     if (fits(now, m)) return now;
     let names: string[] = [];
     try { names = fs.readdirSync(olderDir(root)).filter(n => n.startsWith(`${id}.`) && /^\d+\.json$/.test(n.slice(id.length + 1))).sort().reverse(); } catch {}
@@ -133,6 +139,13 @@ export function whole(words: Word[]): Word[] {
 }
 /** Level of the 50 ms around each 10 ms step, so one quiet sample between two syllables does not look like a pause. */
 const smooth = (levels: Int8Array, k: number) => { let m = -100; for (let i = Math.max(0, k - 2); i <= Math.min(levels.length - 1, k + 2); i++) if (levels[i] > m) m = levels[i]; return m; };
+/** How many letters it takes to say a word: "85%" is written short and said long. The same as its length for plain words. */
+function letters(text: string) {
+    const caps = (text.match(/\p{Lu}/gu) ?? []).length > 1 && !/\p{Ll}/u.test(text);
+    let n = 0;
+    for (const ch of text) n += /\p{N}/u.test(ch) ? 6 : /[%‰°$€£¥]/.test(ch) ? 7 : caps && /\p{Lu}/u.test(ch) ? 4 : 1;
+    return n;
+}
 /**
  * The recognizer hides a pause inside the word after it: "how. [pause] In" comes back with "In" lasting a second.
  * Such a word is longer than anyone takes to say it. Its start moves to the end of the quiet stretch inside it. Quiet
@@ -141,7 +154,7 @@ const smooth = (levels: Int8Array, k: number) => { let m = -100; for (let i = Ma
 export function tidy(words: Word[], levels: Int8Array): Word[] {
     if (!levels.length) return words;
     return words.map(w => {
-        const n = [...w.text].length, usual = 0.3 + (CJK.test(w.text) ? 0.25 : 0.05) * n;
+        const n = letters(w.text), short = n > [...w.text].length, usual = 0.3 + (CJK.test(w.text) ? 0.25 : 0.05) * n;
         if (w.b - w.a <= Math.max(0.55, usual)) return w;
         const from = Math.floor(w.a * 100), to = Math.min(levels.length, Math.floor(w.b * 100));
         let low = 0, high = -100, at = -1;
@@ -150,10 +163,11 @@ export function tidy(words: Word[], levels: Int8Array): Word[] {
         const quiet = low + Math.min(8, (high - low) / 2);
         let end = at;
         while (end < to && smooth(levels, end) <= quiet) end++;
-        if (to - end >= 100 * Math.min(0.25, (CJK.test(w.text) ? 0.1 : 0.04) * n)) return { ...w, a: end / 100 };
+        // numbers and spelled-out names have gaps between their syllables too: only a part long enough for all of it will do
+        if (to - end >= (short ? 3.5 * n : 100 * Math.min(0.25, (CJK.test(w.text) ? 0.1 : 0.04) * n))) return { ...w, a: end / 100 };
         // nothing is left of the word behind the quiet: it was said before the pause, not after it
         while (at > from && smooth(levels, at - 1) <= quiet) at--;
-        return at - from >= 6 ? { ...w, b: at / 100 } : w;
+        return at - from >= (short ? 3.5 * n : 6) ? { ...w, b: at / 100 } : w;
     });
 }
 /** Aligned differences between two token lists, close to the diagonal (both come from the same film). */
@@ -184,12 +198,23 @@ export function differences(a: string[], b: string[], band = 240): { i: number; 
     return out.reverse();
 }
 
+/** Dictation hands out numbers and initials in parts, "8" "5" "% ", with a space only after the last one. */
+function rejoined(times: Word[]): Word[] {
+    const out: Word[] = [];
+    for (const w of times) {
+        const p = out.at(-1);
+        if (p && ((/[\d.,:$€£¥]$/.test(p.text) && /^[\d.,:%‰°]/.test(w.text) && /\d/.test(p.text + w.text)) || (/(^|\P{L})\p{Lu}+$/u.test(p.text) && /^\p{Lu}+(\P{L}|$)/u.test(w.text)))) Object.assign(p, { text: p.text + w.text, b: w.b });
+        else out.push({ ...w });
+    }
+    return out;
+}
 /**
  * Put the times of one recognizer on the words of another. The speech model hears the right words but places them up to
  * half a second early, which cuts off the ends of sentences. A word both heard gets the time dictation gave it. A word
  * only one of them heard keeps its own time, moved by what the words around it were off by.
  */
-export function retime(words: Word[], times: Word[], levels: Int8Array): Word[] {
+export function retime(words: Word[], parts: Word[], levels: Int8Array): Word[] {
+    const times = rejoined(parts);
     const list = (ws: Word[]) => ws.flatMap((w, i) => tokens(w.text).map(t => [t, i] as const)), A = list(words), B = list(times), hit = new Map<number, { a: number; b: number; n: number }>();
     let i = 0, j = 0;
     for (const d of [...differences(A.map(x => x[0]), B.map(x => x[0])), { i: A.length, ni: 0, j: B.length, nj: 0 }]) {
@@ -197,7 +222,7 @@ export function retime(words: Word[], times: Word[], levels: Int8Array): Word[] 
         i = d.i + d.ni; j = d.j + d.nj;
     }
     // the same word said again nearby is not a match: it has to be about where the word was first heard
-    for (const [k, h] of hit) { const w = words[k]; if (h.n < tokens(w.text).length || h.a < w.a - 0.4 || h.a > w.b + 0.8 || h.b - h.a > 2) hit.delete(k); }
+    for (const [k, h] of hit) { const w = words[k]; if (h.n < tokens(w.text).length || h.a < w.a - 0.4 || h.a > w.b + 0.8 || h.b - h.a > Math.max(2, 0.1 * letters(w.text))) hit.delete(k); }
     const calm = tidy(words, levels), off = words.map((w, k) => { const h = hit.get(k); return h && w.b - w.a < 0.6 ? h.b - w.b : null; });
     const around = (k: number) => {
         const v: number[] = [];
@@ -207,7 +232,11 @@ export function retime(words: Word[], times: Word[], levels: Int8Array): Word[] 
     const out = calm.map((w, k) => { const h = hit.get(k), s = h ? 0 : around(k); return { ...words[k], a: Math.max(0, h ? h.a : w.a + s), b: Math.max(0, h ? h.b : w.b + s) }; });
     for (let k = 0; k < out.length; k++) {
         const w = out[k], p = out[k - 1];
-        if (p && w.a < p.b) { if (hit.has(k) && !hit.has(k - 1)) { p.a = Math.min(p.a, w.a); p.b = w.a; } else w.a = p.b; }
+        if (p && w.a < p.b) { if (hit.has(k) && !hit.has(k - 1)) { p.a = Math.min(p.a, w.a); p.b = w.a; } else {
+            // dictation left this word out and gave its time to the one before: with no room of its own, it takes that back
+            const next = out[k + 1], room = (next ? Math.min(next.a, w.b) : w.b) - p.b;
+            if (!hit.has(k) && hit.has(k - 1) && room < (w.b - w.a) / 3 && w.a > p.a + 0.05) p.b = w.a; else w.a = p.b;
+        } }
         w.b = Math.max(w.a, w.b);
     }
     for (let k = out.length - 2; k >= 0; k--) { out[k].b = Math.min(out[k].b, out[k + 1].a); out[k].a = Math.min(out[k].a, out[k].b); }
@@ -274,7 +303,8 @@ export function locate(words: Word[], quote: string, name: string, within: [numb
     if (s) {
         const all = sentences(words), a = all[+s[1]], b = all[+(s[2] ?? s[1])];
         if (!a || !b || b[1] < a[0]) throw new CutError('quote', `${name} has sentences s0 to s${all.length - 1}, not ${quote}`);
-        return [a[0], b[1]];
+        if (b[1] < within[0] || a[0] > within[1]) throw new CutError('quote', `${quote} is not in ${name}`);
+        return [Math.max(a[0], within[0]), Math.min(b[1], within[1])];
     }
     const want = tokens(quote), have: string[] = [], own: number[] = [];
     if (!want.length) throw new CutError('quote', 'the quote is empty');

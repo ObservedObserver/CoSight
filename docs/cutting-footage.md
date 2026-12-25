@@ -27,7 +27,7 @@ vk cut place story talk --from s12 --to s15 --drop "you know" --after open
 vk cut place logo b-roll --in 0:04 --out 0:07
 ```
 
-`s12` is a sentence number from the latest `vk cut text`. If a quote occurs more than once, the command lists the places. Quote a few more words.
+`s12` is a sentence number from the latest `vk cut text`. It works in `place`, `drop` and `split`. For `--on`, `--until` and cues, quote the words. If a quote occurs more than once, the command lists the places. Quote a few more words.
 
 Look before choosing pictures. `vk cut shots ID` lists the shots of a source with a contact sheet, and `vk cut look ID --from 1:00 --to 2:00` shows frames beside the words.
 

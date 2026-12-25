@@ -124,8 +124,11 @@ try {
 
     if (h264) {
         const d = worst(stored(await film('kept', '/clip-levels.mp4')), PATCHES);
-        assert.ok(d <= 2, `the retagged clip is up to ${d} levels from its source`);
-        console.log(`ok  a retagged clip keeps its levels (within ${d})`);
+        // the tag is for the Mac's decoder. Others follow it to the letter, which changes the picture
+        if (process.platform === 'darwin') {
+            assert.ok(d <= 2, `the retagged clip is up to ${d} levels from its source`);
+            console.log(`ok  a retagged clip keeps its levels (within ${d})`);
+        } else console.log(`info  the retagged clip shifts by up to ${d} levels here`);
         // depends on the platform's decoder and on Chromium: reported, not required
         const shift = worst(stored(await film('plain', '/clip.mp4')), PATCHES, [0]);
         console.log(`info  the same clip tagged BT.709 shifts by up to ${shift} luma levels here`);

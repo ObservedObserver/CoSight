@@ -50,6 +50,17 @@ function runOne(file) {
     });
 }
 
+/** What to print of a failed file: the tests in it that failed when it lists them, else its last lines. */
+function told(out) {
+    const lines = out.trimEnd().split('\n'), broken = [];
+    let on = false;
+    for (const l of lines) {
+        if (/^\s*not ok \d/.test(l)) on = true; else if (/^\s*(ok \d|# |1\.\.\d)/.test(l)) on = false;
+        if (on) broken.push(l);
+    }
+    return broken.length ? broken.slice(0, 200) : lines.slice(-60);
+}
+
 let failed = 0;
 const t0 = Date.now();
 for (const file of wanted) {
@@ -57,7 +68,7 @@ for (const file of wanted) {
     const passed = r.code === 0;
     if (!passed) failed++;
     console.log(`${passed ? 'ok  ' : 'FAIL'} ${file.slice(5, -4).padEnd(16)} ${r.seconds.toFixed(1).padStart(6)} s${passed ? '' : `  (exit ${r.code})`}`);
-    if (!passed) console.log(r.out.trimEnd().split('\n').slice(-60).map((l) => '     ' + l).join('\n'));
+    if (!passed) console.log(told(r.out).map((l) => '     ' + l).join('\n'));
     if (!passed && bail) break;
 }
 console.log(`${wanted.length - failed}/${wanted.length} test files passed in ${((Date.now() - t0) / 1000).toFixed(0)} s`);

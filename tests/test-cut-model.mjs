@@ -311,3 +311,31 @@ test('the times of the second recognizer are put on the words of the first', () 
     const far = retime(words, times.map(t => ({ ...t, a: t.a + 5, b: t.b + 5 })), new Int8Array());
     assert.ok(far.every((w, i) => Math.abs(w.a - words[i].a) < 0.02));
 });
+
+test('when a clip goes, what hung on it is reported and does not move to the same words elsewhere', () => {
+    const d = newCut(30, 640, 360), hang = (id, src, clip) => ({ id, graphic: 'G', frames: 20, at: { media: 'talk', src, mid: src + 4, clip } });
+    d.media.talk = { file: 'x', frames: 900, kind: 'video' };
+    d.tracks[0].clips.push({ id: 'teaser', media: 'talk', in: 100, out: 200 }, { id: 'body', media: 'talk', in: 50, out: 300 });
+    d.tracks[2].clips.push(hang('g', 150, 'main/teaser'), hang('late', 250, 'main/body'));
+    const gone = applyOps(d, { op: 'remove', clip: 'main/teaser' });
+    assert.deepEqual([at(gone.doc, 'graphics/g'), gone.after.problems.map(p => p.ref + p.code)], [undefined, ['graphics/gdetached']]);
+    // cutting words out made two pieces of the body: with the first one gone it still hangs on the second
+    const half = applyOps(d, [{ op: 'cutout', clip: 'main/body', from: 160, to: 200 }, { op: 'remove', clip: 'main/body' }]);
+    assert.deepEqual([at(half.doc, 'graphics/late'), half.after.problems], [[150, 170], []]);
+});
+
+test('numbers and initials keep their first syllables', () => {
+    // "85 percent", with the gap before "percent" every speaker leaves
+    const levels = new Int8Array(400).fill(-20); levels.fill(-60, 150, 158);
+    assert.deepEqual(tidy([{ a: 1, b: 2, text: '85%' }], levels)[0], { a: 1, b: 2, text: '85%' });
+    assert.deepEqual(tidy([{ a: 1, b: 2.05, text: 'HTTP' }], levels)[0].a, 1);
+    // a real pause before it is still taken off
+    const pause = new Int8Array(400).fill(-20); pause.fill(-60, 100, 200);
+    assert.ok(Math.abs(tidy([{ a: 1, b: 3, text: '85%' }], pause)[0].a - 2) < 0.04);
+    // dictation writes them in parts, and those give the word its times
+    const words = [{ a: 0, b: 0.4, text: 'schools.' }, { a: 0.4, b: 1.3, text: '85%' }, { a: 1.3, b: 1.6, text: 'of' }, { a: 1.6, b: 2.4, text: 'FBI' }];
+    const times = [{ a: 0, b: 0.6, text: 'schools ' }, { a: 0.6, b: 0.8, text: '8' }, { a: 0.8, b: 1.1, text: '5' }, { a: 1.1, b: 1.6, text: '% ' }, { a: 1.6, b: 1.8, text: 'of ' }, { a: 1.8, b: 2, text: 'F' }, { a: 2, b: 2.6, text: 'BI ' }];
+    assert.deepEqual(retime(words, times, new Int8Array()).map(w => [w.a, w.b]), [[0, 0.6], [0.6, 1.6], [1.6, 1.8], [1.8, 2.6]]);
+    // two numbers stay two
+    assert.deepEqual(retime([{ a: 0, b: 0.4, text: '20' }, { a: 0.4, b: 0.8, text: '30' }], [{ a: 0, b: 0.5, text: '20 ' }, { a: 0.5, b: 0.9, text: '30 ' }], new Int8Array()).map(w => w.a), [0, 0.5]);
+});

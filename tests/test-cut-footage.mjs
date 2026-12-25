@@ -40,7 +40,7 @@ const FILES = {
     'h264.avi': ['-bf', 2, '-c:a', 'mp3'],
     'ticks.mp4': ['-video_track_timescale', 30, '-c:a', 'aac'],
     'tape.mpg': ['-c:v', 'mpeg2video', '-q:v', 2, '-bf', 2, '-g', 15, '-c:a', 'mp2'],
-    'motion.avi': ['-c:v', 'mjpeg', '-q:v', 2, '-c:a', 'pcm_s16le'],
+    'motion.avi': ['-c:v', 'mjpeg', '-strict', 'unofficial', '-q:v', 2, '-c:a', 'pcm_s16le'],
 };
 for (const [n, codec] of Object.entries(FILES)) test(`${n}: every picture is the right one`, async () => {
     const file = path.join(tmp, n), have = new Set(spawnSync(ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout.match(/\S+/g));
@@ -213,6 +213,13 @@ test('subtitles edited by hand and films from elsewhere are kept', async () => {
     await p.good('render');
     await p.good('render');
     assert.deepEqual(kept('.srt'), ['my corrections']);
+    // corrected while a render runs
+    await p.good('trim', 'a', '--out', '-0.2');
+    const work = path.join(p.dir, '.video-kit/cut/work'), running = p.good('render');
+    while (!fs.existsSync(work) || !fs.readdirSync(work).length) await new Promise(r => setTimeout(r, 5));
+    fs.writeFileSync(srt, 'more corrections');
+    assert.match(await running, /kept as/);
+    assert.deepEqual(kept('.srt').sort(), ['more corrections', 'my corrections']);
 });
 
 test('a lost or altered film.json never costs the work', async () => {
@@ -286,4 +293,42 @@ test('two agents naming moments of one graphic keep each other\'s, and one that 
     assert.match((await p.vk('render')).out, /no longer in the cut/);
     await p.good('remove', 'g');
     await p.good('render');
+});
+
+test('sentence numbers of a source are not taken for places in the film', async () => {
+    const p = await project('numbers', talk);
+    await p.good('text', p.id, '--import', path.join(tmp, 'words.json'));
+    await p.good('place', 'a', p.id, '--from', 's1', '--to', 's1');
+    for (const args of [['graphic', 'g', '--text', 'x', '--for', 1, '--on', 's0'], ['graphic', 'g', '--text', 'x', '--on', 'w5', '--until', 's0']]) assert.match((await p.vk(...args)).out, /s0 is a sentence number of a source[\s\S]*“w0 w1 w2 w3 w4\.”/);
+    assert.match((await p.vk('drop', 'a', 's0')).out, /s0 is not in main\/a/);
+});
+
+test('a piece that is placed again keeps what hung on it', async () => {
+    const p = await project('rehang', talk), g = () => resolveCut(p.doc()).clips.find(c => c.ref === 'graphics/g');
+    await p.good('text', p.id, '--import', path.join(tmp, 'words.json'));
+    await p.good('place', 'a', p.id, '--from', 'w0', '--to', 'w8', '--drop', 'w3');
+    await p.good('graphic', 'g', '--text', 'x', '--on', 'w6', '--for', 0.5);
+    assert.equal(p.doc().tracks.find(t => t.id === 'graphics').clips[0].at.clip, 'main/a-2');
+    const before = g().start;
+    await p.good('place', 'a', p.id, '--from', 'w0', '--to', 'w8', '--replace');
+    assert.deepEqual(resolveCut(p.doc()).problems, []);
+    assert.ok(g().start > before, 'on the same word, which comes later now');
+});
+
+test('a broken transcript is named, and a cut that cannot be made leaves no folder', async () => {
+    const p = await project('typo', talk), file = path.join(p.dir, 'transcripts', `${p.id}.json`);
+    await p.good('text', p.id, '--import', path.join(tmp, 'words.json'));
+    await p.good('place', 'a', p.id, '--from', 'w0', '--to', 'w4');
+    const text = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, text.replace('},', '},,'));
+    for (const args of [['show'], ['text', p.id], ['render']]) assert.match((await p.vk(...args)).out, /transcripts\/talk\.json is not valid JSON/);
+    assert.ok(fs.existsSync(file));
+    fs.writeFileSync(file, text);
+    await p.good('show');
+    assert.match((await p.vk('check', 'nope.mp4', '--no-listen')).out, /there is no .*nope\.mp4/);
+    fs.writeFileSync(path.join(tmp, 'junk.mp4'), 'junk');
+    assert.match((await p.vk('check', path.join(tmp, 'junk.mp4'), '--no-listen')).out, /cannot be read as a film/);
+    const odd = path.join(tmp, 'odd');
+    assert.equal((await p.vk('new', odd, '--fps', 29.97)).code, 1);
+    assert.ok(!fs.existsSync(odd));
 });

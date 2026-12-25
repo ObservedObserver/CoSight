@@ -52,7 +52,7 @@ function sweepStopped(work: string, out: string) {
 /** Files nothing has used for a week, and the ones unused for longest where a folder grows past `most` bytes. */
 function sweep(dir: string, most: number, since: number) {
     let total = 0;
-    const all = fs.readdirSync(dir).flatMap(n => { try { const f = path.join(dir, n), s = fs.statSync(f); return [{ f, size: s.size, at: s.mtimeMs }]; } catch { return []; } }).sort((a, b) => b.at - a.at);
+    const all = fs.readdirSync(dir).filter(n => n !== 'files.json').flatMap(n => { try { const f = path.join(dir, n), s = fs.statSync(f); return [{ f, size: s.size, at: s.mtimeMs }]; } catch { return []; } }).sort((a, b) => b.at - a.at);
     for (const { f, size, at } of all) { total += size; if (at < since && (total > most || Date.now() - at > 7 * 864e5)) fs.rmSync(f, { force: true }); }
 }
 
@@ -427,8 +427,10 @@ export function mix(voices: Voice[], total: number, file: string) {
 export interface CutRender { file: string; srt: string | null; frames: number; pieces: number; made: number; lufs: number | null; seconds: number; size: [number, number]; damaged: { frame: number; message: string; sound?: boolean }[]; /** fingerprint() of what was rendered. */ cut: string }
 /** Messages of decoders that carry on after a seek and lose nothing. */
 const HARMLESS = /co located POCs|mmco: unref|number of reference frames|reference picture missing during reorder|Missing reference picture|Failed setup for format|hwaccel initiali[sz]ation|Last message repeated/;
-export async function renderCut(ctx: CutContext, { profile, out, burn = false, target = -16 }: { profile: EncoderProfile; out: string; burn?: boolean; target?: number }): Promise<CutRender> {
+export async function renderCut(ctx: CutContext, { profile, out, burn = false, target = -16, makeWay, wrote }: { profile: EncoderProfile; out: string; burn?: boolean; target?: number; makeWay?: (file: string) => void; wrote?: (file: string) => void }): Promise<CutRender> {
     const t0 = Date.now(), { cfg, doc, film, ffmpeg, chromium } = ctx, scale = profile.scale, W = even(doc.width * scale), H = even(doc.height * scale);
+    // `vk disk --prune` leaves alone what was used lately
+    for (const f of ctx.footage.values()) if (fs.existsSync(f.dir)) touch(f.dir);
     let opened: Promise<Browser> | null = null;
     const browser = () => (opened ??= launch(chromium));
     let layers: Layer[];
@@ -471,11 +473,14 @@ export async function renderCut(ctx: CutContext, { profile, out, burn = false, t
             const { out: crc } = await run(ffmpeg, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-i', partial, '-map', '0:v:0', '-c', 'copy', '-f', 'framecrc', '-']);
             const got = crc.toString('latin1').split('\n').filter(l => l && l[0] !== '#').length;
             if (got !== film.frames) throw new Error(`the finished file has ${got} frames, the cut has ${film.frames}`);
+            makeWay?.(out);
             fs.renameSync(partial, out);
+            wrote?.(out);
         } finally { fs.rmSync(partial, { force: true }); }
         const captions = out.replace(/\.mp4$/, '.srt'), cues = captionsOf(ctx);
         // captions of an earlier render must not stay beside a film they do not fit
-        if (cues.length) await atomically(captions, async tmp => fs.writeFileSync(tmp, srt(cues, doc.fps))); else fs.rmSync(captions, { force: true });
+        makeWay?.(captions);
+        if (cues.length) { await atomically(captions, async tmp => fs.writeFileSync(tmp, srt(cues, doc.fps))); wrote?.(captions); } else fs.rmSync(captions, { force: true });
         for (const d of ['pieces', 'layers', 'speed', 'levels']) sweep(cacheDir(cfg, d), 1.5 * 1024 ** 3, t0 - 6e5);
         const damaged: CutRender['damaged'] = list.filter(p => fs.existsSync(notes(p))).map(p => ({ frame: p.from, message: fs.readFileSync(notes(p), 'utf8') }));
         for (const [id, f] of ctx.footage) {

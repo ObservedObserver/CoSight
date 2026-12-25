@@ -72,7 +72,8 @@ export function parseProbe(err: string): Probe {
     return out;
 }
 export async function probe(ffmpeg: string, file: string): Promise<Probe> {
-    const { err } = await exec(ffmpeg, ['-hide_banner', '-nostdin', '-i', file]);
+    const { err, code } = await exec(ffmpeg, ['-hide_banner', '-nostdin', '-i', file]);
+    if (code === null) throw new Error(`${path.basename(file)}: ffmpeg crashed on it`);
     const p = parseProbe(err);
     if (!p.video && !p.audio.length) throw new Error(`${path.basename(file)}: ffmpeg finds no picture or sound in it`);
     return p;

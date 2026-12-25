@@ -82,7 +82,8 @@ export async function listenBack(ctx: CutContext, file: string, lang: string): P
 /** Black picture, silence and clips that are much louder or quieter than the rest, measured in the finished file. */
 export async function measureFile(ctx: CutContext, file: string): Promise<Finding[]> {
     const { doc, film, ffmpeg } = ctx, { fps } = doc, out: Finding[] = [], under = (f: number) => film.clips.filter(c => c.start <= f && f < c.end).sort((a, b) => ({ sound: 0, main: 1, graphic: 2, cover: 3 })[a.kind] - ({ sound: 0, main: 1, graphic: 2, cover: 3 })[b.kind]).at(-1);
-    const { err } = await exec(ffmpeg, ['-hide_banner', '-nostats', '-nostdin', '-i', file, '-vf', 'scale=320:-2,blackdetect=d=0.05:pix_th=0.06', '-af', 'silencedetect=n=-50dB:d=1.5', '-f', 'null', '-']);
+    const { err, code } = await exec(ffmpeg, ['-hide_banner', '-nostats', '-nostdin', '-i', file, '-vf', 'scale=320:-2,blackdetect=d=0.05:pix_th=0.06', '-af', 'silencedetect=n=-50dB:d=1.5', '-f', 'null', '-']);
+    if (code !== 0) throw new Error(`${file} cannot be read as a film: ${err.trim().split('\n').at(-1)}`);
     for (const m of err.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)) {
         const f = Math.round(+m[1] * fps), c = under(f);
         if (c?.media) out.push({ ref: c.ref, frame: f, code: 'black', message: `black picture for ${(+m[2] - +m[1]).toFixed(2)} s` });

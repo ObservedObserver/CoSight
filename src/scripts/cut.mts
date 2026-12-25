@@ -39,7 +39,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CutClip, CutDoc, CutMedia, CutOp, Moment, PlacedClip } from '../types/cut.js';
 import type { CliArgs } from '../types/project.js';
-import { applyOps, CutError, freeId, fullRef, newCut, resolveCut, under } from '../templates/vk-cut.mjs';
+import { applyOps, CutError, format, freeId, fullRef, isSource, newCut, resolveCut, under, validate } from '../templates/vk-cut.mjs';
 import { BOOL, deps, fmtMB, launch, loadConfig, parseTime, readJson, renderLock, resolveProfile, run, shown, tc, writeJsonAtomic } from './lib/core.mjs';
 import { createCut, edit, hasCut, readCut, receipts, restoreCut, type EditResult } from './lib/cut-store.mjs';
 import { listenBack, mainLanguage, measureFile, readFindings, type Finding } from './lib/cut-check.mjs';
@@ -102,10 +102,13 @@ async function speech(ctx: Open, id: string, again = false): Promise<Spoken> {
         const t0 = Date.now();
         console.error(`listening to ${id} (${tc(samples / 48000)}, ${lang}) on this machine …`);
         const t = await transcribe(ctx.ffmpeg, ['-f', 's16le', '-ar', '48000', '-ac', '2', '-i', file], lang, true);
-        const kept = saveTranscript(ctx.cfg.dir, id, m, t, await f.levels());
-        console.error(`  ${t.words.length} words in ${((Date.now() - t0) / 1000).toFixed(0)} s (${t.engine})`);
+        // somebody may have imported or corrected one in the meantime
+        s = again ? null : spokenIn(ctx.cfg.dir, id, m);
+        const kept = s ? null : saveTranscript(ctx.cfg.dir, id, m, t, await f.levels());
+        if (s) console.error('  a transcript was added while this one was made, and that one is used');
+        else console.error(`  ${t.words.length} words in ${((Date.now() - t0) / 1000).toFixed(0)} s (${t.engine})`);
         if (kept) console.error(`  the transcript it replaces is in ${shown(kept)}`);
-        s = spokenIn(ctx.cfg.dir, id, m)!;
+        s ??= spokenIn(ctx.cfg.dir, id, m)!;
     }
     ctx.spoken.set(id, s); ctx.words.set(id, s.words);
     return s;
@@ -182,6 +185,11 @@ function script(ctx: Open) {
 function onWords(ctx: Open, quote: string, edge: 'start' | 'end', after = -1, before = Infinity): { moment: Moment; film: number } {
     const list = script(ctx);
     if (!list.length) throw new Error('there are no words in the cut yet: place some speech first, or use --at');
+    if (/^s\d+(-s?\d+)?$/.test(quote.trim())) {
+        // numbers from `vk cut text` count the sentences of one source; the film has them in another order, or twice
+        const n = Number(/\d+/.exec(quote)![0]), said = [...new Set(list.map(w => w.clip.media!))].flatMap(id => { const ws = ctx.words.get(id)!, r = sentences(ws)[n]; return r ? [`  ${quote} of ${id}: “${clip(join(ws.slice(r[0], r[1] + 1)), 100)}”`] : []; });
+        throw new CutError('quote', `${quote} is a sentence number of a source. In the film, quote the words${said.length ? ':\n' + said.join('\n') : ''}`);
+    }
     const from = list.findIndex(w => w.a * ctx.doc.fps >= after - 0.5);
     let to = list.filter(w => w.a * ctx.doc.fps < before).length - 1;
     if (to < from) to = list.length - 1;
@@ -228,7 +236,11 @@ function put(ctx: Open, args: CliArgs, track: string, clip: CutClip, where: { af
     if (!args.replace) throw new CutError('duplicate', `${track}/${clip.id} already exists. Add --replace to put this in its place, or use another name`);
     const old = list.filter(c => c.id === clip.id || c.part === clip.id), rest = list.filter(c => !old.includes(c)), before = list.slice(0, i).filter(c => !old.includes(c));
     if (where.after === undefined && where.before === undefined && rest.length) Object.assign(insert, before.length ? { after: `${track}/${before.at(-1)!.id}` } : { before: `${track}/${rest[0].id}` });
-    return [...old.map((c): CutOp => ({ op: 'remove', clip: `${track}/${c.id}` })), insert];
+    // what hung on a piece of the old one hangs on the new one
+    const gone = new Set(old.map(c => `${track}/${c.id}`)), ref = `${track}/${clip.id}`, again: CutOp[] = [];
+    const hold = (on: string, key: string, m?: Moment) => { if (isSource(m) && m.clip !== undefined && m.clip !== ref && gone.has(m.clip)) again.push({ op: 'set', clip: on, key, value: { ...m, clip: ref } }); };
+    for (const t of ctx.doc.tracks) for (const c of t.clips) if (!gone.has(`${t.id}/${c.id}`)) { const on = `${t.id}/${c.id}`; hold(on, 'at', c.at); hold(on, 'to', c.to); for (const [k, m] of Object.entries(c.cues ?? {})) hold(on, `cues.${k}`, m); }
+    return [...old.map((c): CutOp => ({ op: 'remove', clip: `${track}/${c.id}` })), insert, ...again];
 }
 
 /* ---------------------------------------------------------------- commands */
@@ -265,7 +277,7 @@ async function create(args: CliArgs) {
     let first = null;
     for (const f of from?.files ?? []) { try { const p = await (await import('./lib/footage.mjs')).probe(ffmpeg, f); if (p.video) { first = p.video; break; } } catch { /* reported by the import below */ } }
     const fps = args.fps !== undefined ? Number(args.fps) : filmRate(first?.fps ?? 30), size = args.size ?? (first && first.height > first.width ? '1080x1920' : '1920x1080');
-    const [w, h] = String(size).split('x').map(Number), doc = newCut(fps, w, h);
+    const [w, h] = String(size).split('x').map(Number), doc = validate(newCut(fps, w, h));
     await scaffold({ ...args, fps: String(fps), size: `${w}x${h}` }, 'template-footage');
     createCut(dir, doc);
     if (from) await bring({ ...args, project: dir }, from, dir, ffmpeg, doc);
@@ -585,21 +597,20 @@ async function show(args: CliArgs) {
 const mark = (file: string) => { try { const s = fs.statSync(file); return `${s.dev}:${s.ino}:${s.size}:${Math.round(s.mtimeMs)}`; } catch { return null; } };
 /**
  * A render may replace an earlier render. It never replaces footage, or a film or subtitles that came from elsewhere or
- * were changed since. In out/cut such a file is moved aside, anywhere else the render is refused.
+ * were changed since. In out/cut such a file is moved aside, anywhere else the render is refused. This is asked before the
+ * work starts and again right before each file is written: somebody may correct the subtitles while the render runs.
  */
-function mayReplace(root: string, doc: CutDoc, out: string, written: string) {
+function makeWay(root: string, doc: CutDoc, file: string, written: string, look = false) {
     const ids = new Set(Object.values(doc.media).flatMap(m => { try { const s = fs.statSync(path.resolve(root, m.file)); return [`${s.dev}:${s.ino}`]; } catch { return []; } }));
-    const mine = new Set(readJson<string[]>(written) ?? []), aside: [string, string][] = [];
-    for (const file of [out, out.replace(/\.mp4$/, '.srt')]) {
-        const m = mark(file);
-        if (m === null) continue;
-        if (ids.has(m.split(':').slice(0, 2).join(':'))) throw new CutError('overwrite', `${shown(file)} is footage of this cut, and rendering there would destroy it. Choose another --out`);
-        if (mine.has(m)) continue;
-        if (path.dirname(file) !== path.join(root, 'out', 'cut')) throw new CutError('overwrite', `${shown(file)} exists and was not made by vk cut, or was changed since. Choose another --out, or move it away first`);
-        const { dir, name, ext } = path.parse(file);
-        aside.push([file, path.join(dir, `${name}.kept-${Date.now()}${ext}`)]);
-    }
-    return aside;
+    const m = mark(file);
+    if (m === null) return;
+    if (ids.has(m.split(':').slice(0, 2).join(':'))) throw new CutError('overwrite', `${shown(file)} is footage of this cut, and rendering there would destroy it. Choose another --out`);
+    if ((readJson<string[]>(written) ?? []).includes(m)) return;
+    if (path.dirname(file) !== path.join(root, 'out', 'cut')) throw new CutError('overwrite', `${shown(file)} exists and was not made by vk cut, or was changed since. Choose another --out, or move it away first`);
+    if (look) return;
+    const { dir, name, ext } = path.parse(file), to = path.join(dir, `${name}.kept-${Date.now()}${ext}`);
+    fs.renameSync(file, to);
+    console.log(`${shown(file)} was not written by vk cut, or was changed since: kept as ${shown(to)}`);
 }
 const damaged = (ctx: Open, list: { frame: number; message: string; sound?: boolean }[] = []) => list.map(d => ({ ...d, ref: ctx.film.clips.find(c => c.kind === 'main' && c.start <= d.frame && d.frame < c.end)?.ref ?? '', message: d.sound ? `the sound of this footage is damaged somewhere: listen for gaps (${d.message})` : `the footage here is damaged and the picture may freeze (${d.message})`, code: 'damaged' }));
 const lastRender = (ctx: Open) => path.join(ctx.cfg.dir, '.video-kit', 'cut', 'last-render.json');
@@ -616,15 +627,18 @@ async function render(args: CliArgs) {
     const out = path.resolve(String(args.out ?? path.join(cfg.dir, 'out', 'cut', `${cfg.name}-${name}.mp4`)));
     if (!out.endsWith('.mp4')) throw new Error('--out must end in .mp4');
     const written = path.join(cfg.dir, '.video-kit', 'cut', 'written.json');
-    const aside = mayReplace(cfg.dir, doc, out, written);
+    for (const file of [out, out.replace(/\.mp4$/, '.srt')]) makeWay(cfg.dir, doc, file, written, true);
     ctx.say = l => console.error(l);
     const release = args['no-wait'] ? () => {} : await renderLock(`${cfg.name} cut ${name}`);
-    let r: Awaited<ReturnType<typeof renderCut>>;
+    let r: Awaited<ReturnType<typeof renderCut>> | null = null;
     try {
-        for (const [from, to] of aside) { fs.renameSync(from, to); console.log(`${shown(from)} was not written by vk cut, or was changed since: kept as ${shown(to)}`); }
-        r = await renderCut(ctx, { profile, out, burn, target: Number(args.target ?? -16) });
+        // another render may have been in the way for minutes
+        if (format(readCut(cfg.dir)) === format(doc)) {
+            r = await renderCut(ctx, { profile, out, burn, target: Number(args.target ?? -16), makeWay: file => makeWay(cfg.dir, doc, file, written),
+                wrote: file => writeJsonAtomic(written, [...(readJson<string[]>(written) ?? []).slice(-200), mark(file)]) });
+        }
     } finally { release(); }
-    writeJsonAtomic(written, [...(readJson<string[]>(written) ?? []).slice(-200), ...[r.file, r.srt].flatMap(f => (f ? [mark(f)!] : []))]);
+    if (!r) { console.error('the cut was changed while this waited: starting again with the new one'); return render(args); }
     writeJsonAtomic(lastRender(ctx), { file: r.file, cut: r.cut, damaged: r.damaged, at: new Date().toISOString() });
     console.log(`${name}: ${tc(r.frames / doc.fps)} ${r.size.join('x')}@${doc.fps} in ${r.seconds.toFixed(1)} s · ${r.made} of ${r.pieces} pieces made, the rest reused → ${shown(r.file)} (${fmtMB(fs.statSync(r.file).size)})${r.srt ? `\ncaptions → ${shown(r.srt)}` : ''}`);
     if (mute.length) console.log(`  no words from ${mute.join(', ')} in the captions: vk cut text ID writes them down`);
@@ -633,7 +647,7 @@ async function render(args: CliArgs) {
 }
 /** The latest render, as long as it shows the cut as it is now. */
 function rendered(ctx: Open, given?: unknown) {
-    if (given) return path.resolve(String(given));
+    if (given) { const file = path.resolve(String(given)); if (!fs.existsSync(file)) throw new Error(`there is no ${shown(file)}`); return file; }
     const last = readJson<{ file: string; cut: string }>(lastRender(ctx));
     if (!last || !fs.existsSync(last.file)) throw new Error('nothing rendered yet: run vk cut render first');
     if (last.cut !== fingerprint(ctx)) throw new Error('the cut, its footage, transcripts or graphics changed since the last render: run vk cut render first');
