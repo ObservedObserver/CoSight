@@ -11,3 +11,5 @@ export type { Cue } from './director';
 export * from './timeline';
 export { mountFilm } from './mount';
 export type { Composition, MountOptions } from './mount';
+export { mountGraphics } from './graphics';
+export type { GraphicProps } from './graphics';

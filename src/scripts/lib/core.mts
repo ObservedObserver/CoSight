@@ -415,19 +415,29 @@ export function imageDimensions(buf: Buffer) {
     return null;
 }
 
+/** A busy machine makes Chromium refuse a screenshot now and then. The page has not changed, so asking again is safe. */
+export async function patiently<T>(shoot: () => Promise<T>): Promise<T> {
+    for (let left = 4; ; left--) {
+        try { return await shoot(); } catch (e) {
+            if (!left || !/Unable to capture screenshot/.test(errorMessage(e))) throw e;
+            await new Promise(r => setTimeout(r, 250));
+        }
+    }
+}
+
 export async function capture(cdp: CDPSession, { format = 'jpeg', quality = 92, size = null, dsf = 1 }: { format?: "jpeg" | "png"; quality?: number; size?: number[] | null; dsf?: number } = {}) {
     // At non-native scales a detached session needs a device-scale clip to keep every pixel.
     const clip = dsf !== 1 && Array.isArray(size) && size.length === 2
         ? { x: 0, y: 0, width: size[0], height: size[1], scale: dsf }
         : undefined;
-    const { data } = await cdp.send('Page.captureScreenshot', {
+    const { data } = await patiently(() => cdp.send('Page.captureScreenshot', {
         format,
         ...(format === 'jpeg' ? { quality } : {}),
         optimizeForSpeed: true,
         fromSurface: true,
         captureBeyondViewport: false,
         ...(clip && { clip }),
-    });
+    }));
     return Buffer.from(data, 'base64');
 }
 

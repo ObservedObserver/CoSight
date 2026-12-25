@@ -56,6 +56,20 @@ The same inputs must produce the same frame for segment caching, snapshot render
 
 When `pure` is unset or false, CoSight steps forward from up to `preroll` seconds before the target. This gives stateful effects, such as scripted DOM transitions, time to settle.
 
+## Keep the levels of real footage
+
+A `<video>` clip can render with different brightness than its file. On macOS, Chromium converts H.264, HEVC, AV1 and VP9 clips tagged BT.709, or carrying no tag, from Apple's video gamma (about 1.96) to sRGB. Midtones rise by up to 10 luma levels out of 255, and near-black drops by up to 4. Software decoding leaves the same clip unchanged, so Linux can produce a different picture. Code-drawn colors are unaffected.
+
+To keep the file's own levels everywhere, mark the clip's transfer function as sRGB before placing it. The command copies the video without re-encoding.
+
+```sh
+ffmpeg -i clip.mp4 -an -c copy -bsf:v h264_metadata=transfer_characteristics=13 -color_trc iec61966-2-1 clip-levels.mp4
+```
+
+For HEVC, replace `h264_metadata` with `hevc_metadata` and add `-tag:v hvc1`. For AV1, use `av1_metadata`. Changing only the MP4 container tag has no effect on H.264. HDR clips need tone mapping first.
+
+Do this before grading. Retagging changes the picture in both the review page and the export, so leave the clips of an approved film as they are.
+
 ## React runtime
 
 In the starter project, `src/comps.ts` exports the composition loader. Use it from the page entry point.

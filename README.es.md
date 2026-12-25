@@ -32,6 +32,21 @@ Añade `track: 'broll'` a un plano de `SHOTS` para agruparlo en la pista de B-ro
 
 El [paquete cosight](https://www.npmjs.com/package/cosight) incluye el comando `cosight` y su alias `vk`. Una vez instaladas las dependencias del proyecto, puedes usar `npx vk` en el directorio del proyecto.
 
+## Edita material grabado
+
+Si ya tienes grabaciones, tu agente puede cortarlas citando lo que se dice.
+
+```sh
+npx cosight@latest cut new my-cut --from ~/Movies/shoot
+cd my-cut
+npm install
+npx vk cut text talk
+npx vk cut place intro talk --from "primeras palabras" --to "últimas palabras"
+npx vk cut render
+```
+
+Sustituye `talk` por un ID de la lista de importación. Los planos superpuestos, títulos y gráficos siguen unidos a sus palabras aunque cortes algo antes. Puedes deshacer cada edición. En macOS 26 la transcripción se hace en tu equipo. En otros sistemas, importa una transcripción. Por ahora funciona solo desde la línea de comandos. Consulta la [guía de edición (en inglés)](docs/cutting-footage.md).
+
 ## Prueba una revisión
 
 1. Pausa el vídeo cerca del segundo 5,32. Pulsa **M**, escribe «Haz un poco más grande el punto azul» y pulsa **Intro**.

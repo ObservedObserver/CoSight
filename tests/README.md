@@ -73,6 +73,10 @@ To set up a trusted Mac, install the Proof CI command from [its v0.3.0 tag](http
 | `review-authors` | Checks reviewer identities and note storage through the review API. |
 | `mix-editor` | Uses two test tones to check switching at the current time, unsaved previews, persistence, conflicting saves, proxy volume, cut isolation and restoring the original mix. |
 | `voice-takes` | Validates WAV files, actual durations, covered script lines, discard and restore, agent decisions, purging and cut isolation. Runs without a browser. |
+| `levels` | Captures and encodes a page, then compares the MP4 with BT.709 values. Checks code-drawn colors, and a video clip retagged with the command in the page contract. Reports how an ordinary BT.709 clip shifts on this machine. |
+| `cut-model` | Checks `film.json` edits, anchors, undo, hand edits and 40 writers at once, plus quotes, corrections and cut points. Runs without a browser. |
+| `cut-footage` | Cuts files as recorders write them (MPEG-TS, AVI, MPEG-2, a silent first track, sound past the last picture, damage) and checks every frame. Also checks that renders never replace footage, transcripts outlive the cache, moved files are noticed and agents working at once keep each other's edits. Runs without a browser. |
+| `cut-render` | Cuts numbered pictures and rising tones, then reads every frame and pitch back from the MP4. Covers uneven frame rates, late sound, speed, covers, graphics, captions, HDR, rotation and reuse after an edit. |
 | `audio-diff` | Checks level changes across aligned and retimed audio, short gaps and decoding errors. |
 | `edit-proposals` | Checks validation and rounding for text, timing, pause and gain changes, their CLI descriptions and conflicting edits under the same ID. Runs without a browser. |
 
