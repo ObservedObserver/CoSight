@@ -21,11 +21,13 @@ import { msg, withReviewLanguage, UI_FILES } from './scripts/lib/i18n.mjs';
  * POST /__vk/takes/update            { page, id, status?, note? } → the user's keep / delete / restore
  * GET  /.video-kit/voice-takes/<cut>/<take>.wav → the take itself (range requests via Vite)
  * GET  /__vk/diff?page=…&round=N     → what changed since round N−1 (POST starts the computation in the background)
+ * GET  /__vk/cut                      → film.json resolved to film frames, for a project made of footage
  * GET  /__vk/tree/<id>/…             → another version of the film (a checkpoint), served by a child server (lib/tree-server.mjs)
  * Notes live in separate files per cut, round and reviewer; takes in .video-kit/voice-takes (scripts/lib/voice-takes.mjs).
  * Dev server only; the built site is untouched.
  */
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PROJECT_HEADER, projectId } from './scripts/lib/project-id.mjs';
@@ -40,6 +42,8 @@ import { readTakes, saveTake, updateTake, takeFile } from './scripts/lib/voice-t
 import { waveform } from './scripts/lib/review-data.mjs';
 import { stemsResponse } from './scripts/lib/review-stems.mjs';
 import { thumbsMiddleware, thumbsFileGuard } from './scripts/lib/review-thumbs.mjs';
+import { readCut } from './scripts/lib/cut-store.mjs';
+import { resolveCut } from './templates/vk-cut.mjs';
 import { TREE_PREFIX, treeHost, treesServable } from './scripts/lib/tree-server.mjs';
 import { checkpointOf, createCheckpoint } from './scripts/lib/trees.mjs';
 import { diffStatus, startDiff } from './scripts/lib/diff-job.mjs';
@@ -129,6 +133,19 @@ function isSameOrigin(req: IncomingMessage) {
     } catch {
         return false;
     }
+}
+
+/**
+ * Names this server answers to: this machine, an IP address, and what the project's Vite config allows. Vite has the
+ * same rule, but plugin routes run before it. Without it a web page whose domain is pointed at 127.0.0.1 could read and
+ * change the notes, because to the browser it would be the same origin.
+ */
+function knownHost(host: string | undefined, { host: own, allowedHosts }: { host?: string | boolean; allowedHosts?: string[] | true }) {
+    if (!host || allowedHosts === true) return true;
+    let name;
+    try { name = new URL('http://' + host).hostname.replace(/^\[|\]$/g, ''); } catch { return false; }
+    return net.isIP(name) > 0 || name === 'localhost' || name.endsWith('.localhost') || name === own
+        || (allowedHosts ?? []).some(a => a === name || (a.startsWith('.') && (name === a.slice(1) || name.endsWith(a))));
 }
 
 async function mixMiddleware(root: string, req: IncomingMessage, res: ServerResponse) {
@@ -247,7 +264,7 @@ export default function videoKit(): Plugin {
             const shared = !user.cacheDir && fs.lstatSync(path.join(root, 'node_modules'), { throwIfNoEntry: false })?.isSymbolicLink();
             return { ...(packaged && { optimizeDeps: { exclude: KIT_NAMES }, resolve: { dedupe: ['react', 'react-dom'] } }),
                 ...(shared && { cacheDir: path.join(root, '.video-kit', 'vite-cache', 'live', 'node_modules', '.vite') }),
-                server: { watch: { ignored: ['**/.video-kit/dev-server.*', '**/.video-kit/review-*', '**/.video-kit/review-rounds/**', '**/.video-kit/review-data/**', '**/.video-kit/mix-edits/**', '**/.video-kit/mix-audio/**', '**/.video-kit/voice-takes/**', '**/.video-kit/review-thumbs/**', '**/.video-kit/review-status/**', '**/.video-kit/checkpoints/**', '**/.video-kit/snapshot/**', '**/.video-kit/vite-cache/**', '**/.video-kit/fingerprints/**', '**/.video-kit/diffs/**'] } } };
+                server: { watch: { ignored: ['**/.video-kit/dev-server.*', '**/.video-kit/review-*', '**/.video-kit/review-rounds/**', '**/.video-kit/review-data/**', '**/.video-kit/mix-edits/**', '**/.video-kit/mix-audio/**', '**/.video-kit/voice-takes/**', '**/.video-kit/review-thumbs/**', '**/.video-kit/review-status/**', '**/.video-kit/checkpoints/**', '**/.video-kit/snapshot/**', '**/.video-kit/vite-cache/**', '**/.video-kit/fingerprints/**', '**/.video-kit/diffs/**', '**/.video-kit/media/**', '**/.video-kit/cut/**', '**/.video-kit/edits/**'] } } };
         },
         resolveId(id: string) {
             if (id === PROBE_ID || id.startsWith(PROBE_ID + '?')) return '\0' + id;
@@ -256,6 +273,11 @@ export default function videoKit(): Plugin {
             if (id === '\0' + PROBE_ID || id.startsWith('\0' + PROBE_ID + '?')) return probeSource(projectRoot);
         },
         configureServer(server) {
+            if (!inTree) server.middlewares.use((req: IncomingMessage, res: ServerResponse, next) => {
+                if (knownHost(req.headers.host, server.config.server ?? {})) return next();
+                res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+                res.end('This address is not allowed. Open the preview at localhost, or add the host to server.allowedHosts in the Vite config.');
+            });
             // Where the review page finds the probe. The kit's templates are read live, so a changed probe is re-transformed.
             // (plugin middlewares run before Vite strips the base, so under a tree's prefix the route carries it)
             server.middlewares.use((server.config.base || '/').replace(/\/$/, '') + '/__vk/probe-url', (_req: IncomingMessage, res: ServerResponse) => {
@@ -281,6 +303,14 @@ export default function videoKit(): Plugin {
                     return res.end('Wrong CoSight project. Open the current link from vk review.');
                 }
                 withReviewLanguage(req.headers['x-vk-language'], next);
+            });
+            // The footage cut as the page needs it (runtime/graphics.tsx): where each clip lands, in film frames.
+            server.middlewares.use('/__vk/cut', (_req: IncomingMessage, res: ServerResponse) => {
+                const send = jsonResponder(res);
+                try {
+                    const { fps, width, height, ...doc } = readCut(server.config.root), { frames, clips, problems } = resolveCut({ fps, width, height, ...doc });
+                    send(200, { fps, width, height, frames, clips, problems });
+                } catch (error) { send(errorStatus(error, 500), errorBody(error)); }
             });
             // Other versions of the film, on this origin, for the review page's compare view.
             server.middlewares.use(treeHost(server).middleware);

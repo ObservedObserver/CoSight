@@ -15,7 +15,6 @@ import path from 'node:path';
 import { shown } from './lib/core.mjs';
 import { KIT_DIR, kitPackage } from './lib/env.mjs';
 
-const TEMPLATE = path.join(KIT_DIR, 'template');
 const RENAMED: Record<string, string> = { _gitignore: '.gitignore', '_package.json': 'package.json', '_video-kit.json': 'video-kit.json' };
 
 const portFree = (port: number, host: string) =>
@@ -37,8 +36,9 @@ function files(dir: string, base = dir): string[] {
     });
 }
 
-export default async function init(args: CliArgs) {
-    const dir = path.resolve(String(args._[0] ?? '.'));
+/** Write a project from one of the kit's templates. Existing files are kept. */
+export async function scaffold(args: CliArgs, template = 'template') {
+    const TEMPLATE = path.join(KIT_DIR, template), dir = path.resolve(String(args._[0] ?? '.'));
     const pkg = kitPackage();
     const name = String(args.name ?? path.basename(dir)).replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '') || 'film';
     const [width, height] = String(args.size ?? '1920x1080').split('x').map(Number);
@@ -75,5 +75,10 @@ export default async function init(args: CliArgs) {
         written.push(path.relative(dir, out));
     }
     console.log(`init: ${written.length} files in ${shown(dir)} · ${width}x${height}@${fps} · dev server on port ${port}${kept.length ? ` · kept ${kept.length} existing (${kept.slice(0, 3).join(', ')}${kept.length > 3 ? ', …' : ''})` : ''}`);
+    return dir;
+}
+
+export default async function init(args: CliArgs) {
+    const dir = await scaffold(args);
     console.log(`next: cd ${shown(dir)} && npm install && npx vk doctor && npx vk dev --detach && npx vk review`);
 }

@@ -183,9 +183,14 @@ export async function pool<T, R>(items: T[], n: number, fn: (item: T, index: num
 }
 
 /** Run a command; resolves { code, out (Buffer), err } whatever the exit code. */
+/**
+ * The Linux binary of ffmpeg-static is linked statically, and crashes when the C library loads the system's character set
+ * modules into it. That happens on every MPEG-TS file, which is what many cameras record. Without them it reads the file.
+ */
+const calm = (cmd: string) => (process.platform === 'linux' && /ffmpeg-static/.test(cmd) ? { env: { ...process.env, GCONV_PATH: '/nonexistent' } } : {});
 export function exec(cmd: string, args: string[], opts = {}) {
     return new Promise<{ code: number | null; out: Buffer; err: string }>((res, reject) => {
-        const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
+        const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...calm(cmd), ...opts });
         const out: Buffer[] = [];
         let err = '';
         p.once('error', reject);
@@ -415,19 +420,29 @@ export function imageDimensions(buf: Buffer) {
     return null;
 }
 
+/** A busy machine makes Chromium refuse a screenshot now and then. The page has not changed, so asking again is safe. */
+export async function patiently<T>(shoot: () => Promise<T>): Promise<T> {
+    for (let left = 4; ; left--) {
+        try { return await shoot(); } catch (e) {
+            if (!left || !/Unable to capture screenshot/.test(errorMessage(e))) throw e;
+            await new Promise(r => setTimeout(r, 250));
+        }
+    }
+}
+
 export async function capture(cdp: CDPSession, { format = 'jpeg', quality = 92, size = null, dsf = 1 }: { format?: "jpeg" | "png"; quality?: number; size?: number[] | null; dsf?: number } = {}) {
     // At non-native scales a detached session needs a device-scale clip to keep every pixel.
     const clip = dsf !== 1 && Array.isArray(size) && size.length === 2
         ? { x: 0, y: 0, width: size[0], height: size[1], scale: dsf }
         : undefined;
-    const { data } = await cdp.send('Page.captureScreenshot', {
+    const { data } = await patiently(() => cdp.send('Page.captureScreenshot', {
         format,
         ...(format === 'jpeg' ? { quality } : {}),
         optimizeForSpeed: true,
         fromSurface: true,
         captureBeyondViewport: false,
         ...(clip && { clip }),
-    });
+    }));
     return Buffer.from(data, 'base64');
 }
 

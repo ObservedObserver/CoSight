@@ -32,6 +32,21 @@ Add `track: 'broll'` to a shot in `SHOTS` to group it on the B-roll track withou
 
 The [cosight package](https://www.npmjs.com/package/cosight) provides the `cosight` command and its short alias `vk`. After installing the project dependencies, you can use `npx vk` in the project directory.
 
+## Cut real footage
+
+Have recordings instead of code? Your agent can cut them by quoting what is said.
+
+```sh
+npx cosight@latest cut new my-cut --from ~/Movies/shoot
+cd my-cut
+npm install
+npx vk cut text talk
+npx vk cut place intro talk --from "first words" --to "last words"
+npx vk cut render
+```
+
+Replace `talk` with an ID from the import list. Covers, titles and graphics stay attached to the words they illustrate when you cut something earlier. Every edit can be undone. Speech to text runs on your machine with macOS 26. On other systems, import a transcript. This works from the command line for now. See [Cutting footage](docs/cutting-footage.md).
+
 ## Interface language
 
 The review page supports English and Simplified Chinese. It follows your browser’s language on the first visit and defaults to English if neither language matches. Use the language menu in the top bar to change it. The browser remembers your choice for that preview address. Switching reloads the page at the current playhead and keeps your note draft.

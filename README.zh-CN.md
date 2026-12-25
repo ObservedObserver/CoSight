@@ -32,6 +32,21 @@ npx cosight review
 
 [cosight 安装包](https://www.npmjs.com/package/cosight) 提供 `cosight` 命令和简写 `vk`。安装工程依赖后，就可以在工程目录里使用 `npx vk`。
 
+## 剪实拍素材
+
+手里是录好的视频，也可以让 Agent 按原话来剪。
+
+```sh
+npx cosight@latest cut new my-cut --from ~/Movies/shoot
+cd my-cut
+npm install
+npx vk cut text talk
+npx vk cut place intro talk --from "开头几个字" --to "结尾几个字"
+npx vk cut render
+```
+
+把 `talk` 换成导入列表里的编号。盖在上面的画面、标题和图会跟着对应的那句话走，前面删掉一段也不会错位。每一步都能撤销。macOS 26 可以在本机转写，中文素材先运行 `npx vk cut media talk --lang zh-CN`。中文转写的错字较多，用前请核对。其他系统需要导入逐字稿。目前只能用命令行操作，详见[剪辑指南（英文）](docs/cutting-footage.md)。
+
 ## 切换语言
 
 审片页支持简体中文和英文。首次打开时跟随浏览器语言，两种都不匹配时显示英文。在顶栏的语言菜单中切换后，浏览器会记住这个预览地址的选择。页面会在当前播放位置重新加载，并保留未提交的意见草稿。

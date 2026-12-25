@@ -1,12 +1,13 @@
 import type { CliArgs } from '../types/project.js';
 /**
- * vk disk [root] [--prune temp,cache,stills,versions] [--yes]
+ * vk disk [root] [--prune temp,cache,stills,footage,versions] [--yes]
  *
  * Where the disk went under root (default: cwd): leftover render parts, kit segment caches, stills folders,
  * big media files, real node_modules folders and version storage. --prune lists what it would delete; add --yes to delete.
  *   temp    .parts-* folders, *.partial.mp4, unfinished kit segments (leftovers of renders that stopped)
  *   cache   kit segment caches (out/**\/.vk); the next render of that cut starts from scratch
  *   stills  stills* folders under out/
+ *   footage   what vk cut worked out from the footage and drew for renders; made again when needed. Transcripts are kept
  *   versions  checkpoints, fingerprints, diffs and Vite caches; deletes nothing, prints where to run vk checkpoint --prune
  * Finished videos, audio and sources are never deleted by this command.
  */
@@ -20,7 +21,7 @@ export default async function disk(args: CliArgs) {
     const root = path.resolve(String(args._[0] ?? process.cwd()));
     if (!fs.existsSync(root)) throw new Error(`no such folder: ${root}`);
     interface Entry { p: string; size?: number; inner?: number; cache?: Entry }
-    const found: Record<string, Entry[]> = { temp: [], cache: [], stills: [], media: [], node_modules: [], versions: [] };
+    const found: Record<string, Entry[]> = { temp: [], cache: [], stills: [], footage: [], media: [], node_modules: [], versions: [] };
     const ls = (p: string) => {
         try {
             return fs.readdirSync(p);
@@ -54,6 +55,8 @@ export default async function disk(args: CliArgs) {
             if (st.isDirectory()) {
                 if (n === '.git') continue;
                 if (path.basename(dir) === '.video-kit' && versionDirs.has(n)) found.versions.push({ p });
+                else if (path.basename(dir) === '.video-kit' && n === 'media') found.footage.push({ p });
+                else if (path.basename(dir) === '.video-kit' && n === 'cut') { for (const c of ['layers', 'pieces', 'speed', 'work']) if (lst(path.join(p, c))?.isDirectory()) found.footage.push({ p: path.join(p, c) }); }
                 else if (n === 'node_modules') found.node_modules.push({ p });
                 else if (n.startsWith('.parts-')) found.temp.push({ p });
                 else if (n === '.vk') {
@@ -104,7 +107,7 @@ export default async function disk(args: CliArgs) {
     }
     let doomed = kinds.flatMap((k) => {
         if (k === 'versions') return [];
-        if (!['temp', 'cache', 'stills'].includes(k)) throw new Error(`--prune takes temp, cache, stills, versions (not ${k})`);
+        if (!['temp', 'cache', 'stills', 'footage'].includes(k)) throw new Error(`--prune takes temp, cache, stills, footage, versions (not ${k})`);
         return found[k];
     });
     // anything written in the last 30 min may belong to a render that is still running (another session's, too)

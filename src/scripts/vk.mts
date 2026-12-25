@@ -23,6 +23,7 @@ const COMMANDS: Record<string, (args: CliArgs) => Promise<unknown>> = {
     notes: async (a) => (await import('./tools.mjs')).notes(a),
     takes: async (a) => (await import('./tools.mjs')).takes(a),
     bench: async (a) => (await import('./tools.mjs')).bench(a),
+    cut: async (a) => (await import('./cut.mjs')).default(a),
     diff: async (a) => (await import('./diff.mjs')).default(a),
     checkpoint: async (a) => (await import('./diff.mjs')).checkpoint(a),
     disk: async (a) => (await import('./disk.mjs')).default(a),
@@ -34,7 +35,7 @@ const COMMANDS: Record<string, (args: CliArgs) => Promise<unknown>> = {
 
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._.shift();
-if (!cmd || args.help || !Object.hasOwn(COMMANDS, cmd)) {
+if (!cmd || (args.help && cmd !== 'cut') || !Object.hasOwn(COMMANDS, cmd)) {
     console.log(`usage: vk <${Object.keys(COMMANDS).join(' | ')}> [args]   (details: SKILL.md, or the header of each script)`);
     if (!cmd || cmd === 'timeline') console.log('  vk timeline [--project DIR] [--query QUERY] [--speed N] [--audio FILE] [--json]\n              [--at T] [--from T --to T] [--role ROLE] [--track ID] [--clip TRACK/ID] [--note ID] [--source FILE] [--media FILE]');
     process.exit(cmd && !args.help ? 1 : 0);

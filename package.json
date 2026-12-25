@@ -26,6 +26,7 @@
     "templates",
     "runtime",
     "template",
+    "template-footage",
     "vite-plugin.mjs",
     "vk",
     "SKILL.md",
@@ -37,6 +38,7 @@
     "docs/page-contract.md",
     "docs/project-layout.md",
     "docs/agent-guide.md",
+    "docs/cutting-footage.md",
     "docs/upgrading.md",
     "adapters/codex/AGENTS.md",
     ".types/vite-plugin.d.mts"
