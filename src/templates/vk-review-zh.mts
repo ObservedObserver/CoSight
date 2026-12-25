@@ -155,6 +155,7 @@ export default {
     "timeline.clips": "{0} 个",
     "timeline.solo": "独听",
     "timeline.soloHint": "只听这一条的原始素材（电平未经混音）；再点一次回到混音",
+    "timeline.waveScale": "波形是采样峰值：满高为 0 dBFS，−60 dBFS 以下是一条平线",
     "timeline.mixWave": " · 混音波形",
     "track.music": "配乐",
     "timeline.musicFile": "按文件名约定找到的配乐底轨；电平以混音为准。",

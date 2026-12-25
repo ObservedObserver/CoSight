@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { discoverStems, stemsResponse } from '../scripts/lib/review-stems.mjs';
-import { buildReviewData } from '../scripts/lib/review-data.mjs';
+import { buildReviewData, waveform } from '../scripts/lib/review-data.mjs';
+import { deps } from '../scripts/lib/core.mjs';
 import { freePort, inspectClip, readLanes } from './accept-autowire.mjs';
 
 const kit = path.resolve(import.meta.dirname, '..');
@@ -25,16 +26,18 @@ function ok(name, actual, expected = true) {
     passed++;
 }
 
-function wav(name, seconds, burstStart, burstEnd) {
-    const rate = 8000, samples = seconds * rate;
+/** A loud 220 Hz burst, plus any quieter tones: { from, to, hz, level }. With `right`, stereo with silence on the left. */
+function wav(name, seconds, burstStart, burstEnd, tones = [], right = false) {
+    const rate = 8000, channels = right ? 2 : 1, samples = seconds * rate * channels;
     const buf = Buffer.alloc(44 + samples * 2);
     buf.write('RIFF'); buf.writeUInt32LE(buf.length - 8, 4); buf.write('WAVEfmt ', 8);
-    buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
-    buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28);
-    buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36);
+    buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(channels, 22);
+    buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2 * channels, 28);
+    buf.writeUInt16LE(2 * channels, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36);
     buf.writeUInt32LE(samples * 2, 40);
-    for (let i = burstStart * rate; i < burstEnd * rate; i++)
-        buf.writeInt16LE(Math.round(24000 * Math.sin(i * 220 * 2 * Math.PI / rate)), 44 + 2 * i);
+    for (const { from, to, hz, level } of [{ from: burstStart, to: burstEnd, hz: 220, level: 24000 / 32768 }, ...tones])
+        for (let i = Math.round(from * rate); i < to * rate; i++)
+            buf.writeInt16LE(Math.round(level * 32768 * Math.sin(i * hz * 2 * Math.PI / rate)), 44 + 2 * (i * channels + channels - 1));
     write(name, buf);
 }
 
@@ -82,7 +85,8 @@ function fixture() {
             ] }] };
     </script></body>`);
     wav('out/mix-v2.wav', 12, 1, 2);
-    wav('out/v2/vo.wav', 12, 6.5, 7);
+    // Hiss at −30 dBFS and 3 kHz: at the tail of the second line, and again after it has ended.
+    wav('out/v2/vo.wav', 12, 6.5, 7, [{ from: 7.6, to: 7.9, hz: 3000, level: .0316 }, { from: 8.5, to: 9, hz: 3000, level: .0316 }]);
     wav('out/music/piano-bed-v2.wav', 10, 2, 3);
     wav('out/music/wolf-bed-v2.wav', 8, 1, 2);
     for (const name of ['mix-v2-wolf.wav', 'mix-v3-103.wav', 'mix-v9.wav', 'custom.wav'])
@@ -112,6 +116,20 @@ async function checkStems() {
     ok('no voice stem falls back to the waveform of this mix',
         fallback.mix?.file === 'out/mix-v3-103.wav' && fallback.mix.wave.duration === 12 && fallback.mix.wave.peaks.some(p => p > .5));
     ok('warning names the mismatched voice table and mix', fallback.voTag === 'v2' && fallback.warnings.some(w => w.includes('v2') && w.includes('v3')));
+}
+
+async function checkPeaks() {
+    const ffmpeg = deps(dir).ffmpeg, cache = path.join(temp, 'peaks');
+    wav('out/right.wav', 2.1, 0, 1, [{ from: 1.2, to: 1.4, hz: 3000, level: .0316 }], true);
+    const { duration, peaks } = await waveform(file('out/right.wav'), ffmpeg, cache);
+    const top = (from, to) => Math.max(...peaks.slice(Math.round(from * 25), Math.round(to * 25)));
+    ok('peaks cover the whole file, 25 a second', [duration, peaks.length], [2.1, 53]);
+    ok('sound in one channel keeps its level', Math.abs(top(0, 1) - 24000 / 32768) < .001);
+    ok('hiss above 1 kHz keeps its level', Math.abs(top(1.2, 1.4) - .0316) < .001);
+    ok('silence around it stays silent', [top(1, 1.2), top(1.4, 2.1)], [0, 0]);
+    ok('without a cache only the duration is measured', await waveform(file('out/right.wav'), ffmpeg, null), { duration: 2.1, peaks: [] });
+    write('out/broken.wav', 'not audio');
+    await assert.rejects(waveform(file('out/broken.wav'), ffmpeg, cache));
 }
 
 async function serve() {
@@ -201,6 +219,23 @@ async function browserChecks(base) {
         return { loud: tealFraction(6.6, 6.9), quiet: tealFraction(5.2, 5.8) };
     });
     ok('the drawn voice lane shows tall bars only in the burst', painted.loud > .25 && painted.quiet < .1);
+    // How far the waveform reaches from its centre line, in CSS pixels, in the middle of a stretch.
+    const reach = await page.evaluate(() => {
+        const canvas = document.querySelector('#assembly-canvas');
+        const lane = [...document.querySelectorAll('.lane-label')].find(el => el.firstChild.textContent === '配音');
+        const box = lane.getBoundingClientRect(), bounds = canvas.getBoundingClientRect(), dpr = canvas.height / bounds.height;
+        const mid = box.top - bounds.top + 4 + 28;
+        return [6.75, 7.75, 8.3, 8.75].map(t => {
+            const x = Math.floor(canvas.width * t / 12);
+            for (let d = 10; d > 0; d--) {
+                const [r, g] = canvas.getContext('2d').getImageData(x, Math.floor((mid + d - .5) * dpr), 1, 1).data;
+                if (g - r > 40) return d;
+            }
+            return 0;
+        });
+    });
+    ok('hiss at −30 dBFS is drawn at half height, inside a line and between lines', reach[0] >= 9 && reach[1] >= 4 && reach[1] <= 6 && reach[3] === reach[1]);
+    ok('silence between lines stays flat', reach[2] <= 1);
     const voice = await inspectClip(page, 'line-burst', '配音', true);
     const loud = voice.peaks.flatMap((v, i) => v > .5 ? [4 + 4 * i / voice.peaks.length] : []);
     ok('selected voice slice places the loud burst at source 6.5–7.0 s',
@@ -242,6 +277,7 @@ async function browserChecks(base) {
 try {
     fixture();
     await checkStems();
+    await checkPeaks();
     const base = await serve();
     await browserChecks(base);
     console.log(passed + ' checks passed');

@@ -167,6 +167,7 @@ export default {
     },
     "timeline.solo": "Solo",
     "timeline.soloHint": "Play this source at its original level. Click again to hear the mix.",
+    "timeline.waveScale": "Waveforms show sample peaks: full height is 0 dBFS, −60 dBFS and below is flat",
     "timeline.mixWave": " · Mix",
     "track.music": "Music",
     "timeline.musicFile": "Music found by filename. The mix determines playback levels.",

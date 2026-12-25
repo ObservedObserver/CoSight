@@ -106,7 +106,7 @@ A page opened with `?review=1` can supply `window.__reviewDetails` with a title,
 
 ## Verify automatic tracks and thumbnails
 
-`node tests/test-autowire.mjs` starts a temporary Vite project. It checks stem selection, API responses and probe URLs after edits. A three-shot fixture places a voice tone at 6.5–7 seconds and a mix tone elsewhere. The browser checks the waveform and canvas position, track order and counts, shot and chapter sources, 1.05× timing, fallback cuts, custom details and explicit profiles.
+`node tests/test-autowire.mjs` starts a temporary Vite project. It checks stem selection, API responses and probe URLs after edits. A three-shot fixture places a voice tone at 6.5–7 seconds, quiet 3 kHz hiss inside and after the line, and a mix tone elsewhere. It checks peak levels per channel and above 1 kHz. The browser checks the waveform's position, its height in dBFS and the sound between lines, track order and counts, shot and chapter sources, 1.05× timing, fallback cuts, custom details and explicit profiles.
 
 `node tests/test-thumbs.mjs` checks cache keys, API paths, repeated requests, process exits and stale locks. It verifies shot colors, speed changes, sprite dimensions, tile order and failure handling. A second run with an empty browser directory checks cache hits. The test also checks invalidation, forced rebuilds and cleanup, then restores the fixture.
 
