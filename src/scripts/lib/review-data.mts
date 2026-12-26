@@ -10,31 +10,53 @@ import { deps, pool, readJson, sha, writeJsonAtomic } from './core.mjs';
 
 import { matchingMix, editorManifest } from './mix-editor.mjs';
 
+const PEAKS_PER_SECOND = 25, MAX_WAVE_SECONDS = 10000;
+
+/**
+ * Sample peaks for display, 25 a second, never used for editing. Read at the file's own rate and across its own
+ * channels: resampling drops the hiss and clicks a reviewer looks for, and a mono downmix changes the level.
+ */
 export async function waveform(file: string, ffmpeg: string, cacheDir: string | null): Promise<Wave> {
     const stat = fs.statSync(file);
-    const key = sha(['peaks-v1', file, stat.size, stat.mtimeMs]);
+    const key = sha(['peaks-v2', file, stat.size, stat.mtimeMs]);
     const cached = cacheDir && path.join(cacheDir, `${key}.json`);
     const saved = cached && readJson<Wave>(cached);
     if (saved) return saved;
-    let bytes = 0;
-    const samples = await new Promise<Buffer>((resolve, reject) => {
-        const p = spawn(ffmpeg, ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', '2000', '-f', 'f32le', 'pipe:1']);
-        const chunks: Buffer[] = []; let err = '';
+    const result = await new Promise<Wave>((resolve, reject) => {
+        // AU puts the rate and channel count in a small fixed header, so one pass gives both the format and the samples.
+        const p = spawn(ffmpeg, ['-v', 'error', '-i', file, '-vn', '-c:a', 'pcm_s16be', '-f', 'au', 'pipe:1']);
         const timer = setTimeout(() => p.kill(), 60000);
+        const peaks: number[] = [];
+        let rest: Buffer = Buffer.alloc(0), err = '', rate = 0, channels = 0, frames = 0, peak = 0, binEnd = 0;
+        const closeBin = () => { peaks.push(Math.round(peak / 32768 * 10000) / 10000); peak = 0; };
         p.on('error', reject);
-        p.stdout.on('data', b => { bytes += b.length; if (bytes > 80e6) p.kill(); else if (cached) chunks.push(b); });
+        p.stdout.on('data', (chunk: Buffer) => {
+            let data = rest.length ? Buffer.concat([rest, chunk]) : chunk;
+            if (!rate) {
+                if (data.length < 24 || data.length < data.readUInt32BE(4)) { rest = data; return; }
+                rate = data.readUInt32BE(16); channels = data.readUInt32BE(20);
+                data = data.subarray(data.readUInt32BE(4));
+                binEnd = Math.round(rate / PEAKS_PER_SECOND);
+            }
+            const size = channels * 2, whole = data.length - data.length % size;
+            rest = data.subarray(whole);
+            if (!cached) { frames += whole / size; }
+            else for (let at = 0; at < whole; at += size) {
+                if (frames === binEnd) { closeBin(); binEnd = Math.round((peaks.length + 1) * rate / PEAKS_PER_SECOND); }
+                for (let c = 0; c < size; c += 2) { const v = Math.abs(data.readInt16BE(at + c)); if (v > peak) peak = v; }
+                frames++;
+            }
+            if (frames > MAX_WAVE_SECONDS * rate) p.kill();
+        });
         p.stderr.on('data', b => { err = (err + b).slice(-500); });
-        p.on('close', code => { clearTimeout(timer); code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(err || 'waveform decode failed')); });
+        p.on('close', code => {
+            clearTimeout(timer);
+            if (code !== 0 || !rate) return reject(new Error(err || 'waveform decode failed'));
+            if (cached && frames) closeBin();
+            resolve({ duration: frames / rate, peaks });
+        });
     });
-    const n = Math.floor(bytes / 4);
-    if (!cacheDir || !cached) return { duration: n / 2000, peaks: [] };
-    const bins = [], stride = 80; // 25 overview peaks / second; display only, never used for editing.
-    for (let a = 0; a < n; a += stride) {
-        let peak = 0;
-        for (let i = a; i < Math.min(n, a + stride); i++) peak = Math.max(peak, Math.abs(samples.readFloatLE(i * 4)));
-        bins.push(Math.round(Math.min(1, peak) * 10000) / 10000);
-    }
-    const result = { duration: n / 2000, peaks: bins };
+    if (!cacheDir || !cached) return result;
     fs.mkdirSync(cacheDir, { recursive: true });
     writeJsonAtomic(cached, result);
     return result;

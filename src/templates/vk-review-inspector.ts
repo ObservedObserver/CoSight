@@ -7,7 +7,9 @@ import { assembleTimeline, classifyLegacyTrack, frameAt, fromFilm, isReviewTrack
 
 type Layer = Pick<ResolvedTrack, 'medium' | 'role'>;
 type DisplayClip = Clip & ResolvedClip & Layer & { trackId: string; trackLabel: string; kind: string; idScope?: 'track' };
-type Lane = Omit<Track, 'clips'> & Layer & { order: number; clips: DisplayClip[] };
+type Lane = Omit<Track, 'clips'> & Layer & { order: number; clips: DisplayClip[]; stem?: WaveSpan };
+/** A waveform and the film second it begins at. */
+type WaveSpan = { start: number; wave: Wave };
 
 const group = (tr: Lane) => tr.kind === 'diff' || tr.kind === 'chapter' ? tr.kind : tr.medium;
 const groupRank = { diff: 0, chapter: 1, video: 2, audio: 3, text: 4, data: 5 };
@@ -201,9 +203,9 @@ export function mountInspector(api: InspectorApi) {
         const audio = audioData?.tracks || [], overlays = [...(api.extraTracks?.() || [])];
         const music = stems?.music;
         if (music && ![...(info?.tracks || []), ...audio, ...overlays].some(t => t.kind === 'music')) {
-            const end = Math.min(limit(), toFilm(music.wave.duration, 'page', timebase));
+            const length = toFilm(music.wave.duration, 'page', timebase), end = Math.min(limit(), length);
             overlays.push({ id: 'music', label: msg('track.music'), kind: 'music', clips: [{ id: 'music-bed', label: music.file.split('/').pop(), kind: 'music', start: 0, end, source: music.file,
-                wave: { duration: end, peaks: music.wave.peaks },
+                wave: { duration: length, peaks: music.wave.peaks },
                 context: msg('timeline.musicFile') + (music.choices ? msg('timeline.otherChoices') + music.choices.filter(f => f !== music.file).join('、') : '') }] });
         }
         let cuts: number[];
@@ -248,7 +250,7 @@ export function mountInspector(api: InspectorApi) {
             e.dataset.count = String(t.clips.length); e.style.height = heights[i] + 'px'; e.classList.toggle('slim', heights[i] < 40);
             const count = t.kind === 'music' && t.clips.length === 1 ? (t.clips[0].label || '') : msg(
                 t.kind === 'marker' ? 'timeline.arrangements' : t.kind === 'voice' ? 'timeline.lines' : 'timeline.clips', t.clips.length);
-            e.append(name); e.title = t.label + ' · ' + count;
+            e.append(name); e.title = t.label + ' · ' + count + (t.clips.some(c => c.wave) ? '\n' + msg('timeline.waveScale') : '');
             const stem = t.kind === 'music' ? stems?.music : t.kind === 'voice' && t.auto ? stems?.voice : null;
             if (stem && Math.abs(factor - 1) < 1e-6 && api.audioSrc) {
                 const url = '/' + stem.file.split('/').map(encodeURIComponent).join('/');
@@ -304,8 +306,12 @@ export function mountInspector(api: InspectorApi) {
     function attachStems() {
         if (!stems) return;
         const voice = tracks.find(t => t.kind === 'voice' && t.auto);
+        // The voice stem runs on the page clock, the mix on the film clock.
+        if (voice && stems.voice) {
+            const { peaks, duration } = stems.voice.wave, start = toFilm(0, 'page', timebase);
+            voice.stem = { start, wave: { peaks, duration: toFilm(duration, 'page', timebase) - start } };
+        } else if (voice && stems.mix) voice.stem = { start: 0, wave: stems.mix.wave };
         if (voice) for (const c of voice.clips) {
-            // the voice stem runs on the page clock, the mix on the film clock
             const peaks = stems.voice ? slicePeaks(stems.voice.wave, fromFilm(c.start, 'page', timebase), fromFilm(c.end, 'page', timebase)) : stems.mix ? slicePeaks(stems.mix.wave, c.start, c.end) : null;
             if (peaks) c.wave = { duration: c.end - c.start, peaks };
         }
@@ -700,7 +706,6 @@ export function mountInspector(api: InspectorApi) {
         if (!active.length) $('active-clips').append(node('div', msg('clip.none'), 'inspect-caption'));
     }
 
-    const waveScales = new WeakMap<object, number>();
     // Lane colours carry meaning: voice teal, text violet, music and everything else grey. Orange is for changes only.
     type Style = { fill: string; line: string; sel: string; dot: string; ink: string; wave?: string };
     const grey: Style = { fill: 'rgba(208,211,216,.06)', line: 'rgba(208,211,216,.14)', sel: 'rgba(208,211,216,.2)', dot: '#9298a2', ink: '#d0d3d8', wave: 'rgba(146,152,162,.6)' };
@@ -751,18 +756,19 @@ export function mountInspector(api: InspectorApi) {
     function outline(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
         g.beginPath(); g.roundRect(x, y, Math.max(0, w), h, Math.min(r, Math.max(0, w) / 2));
     }
-    function drawWave(g: CanvasRenderingContext2D, tr: Lane, c: DisplayClip, left: number, right: number, mid: number, reach: number) {
-        const { peaks, duration } = c.wave!;
-        const scaleKey = tr.auto ? tr : peaks;   // slices of one stem share a scale, so quiet lines look quiet
-        if (!waveScales.has(scaleKey)) waveScales.set(scaleKey, 1 / (tr.auto ? tr.clips.flatMap(k => k.wave?.peaks || []) : peaks).reduce((m, v) => Math.max(m, v), .015));
-        const scale = waveScales.get(scaleKey)!, x0 = xAt(c.start), amps: number[] = [];
-        // Columns are counted from the clip's own start, so the shape does not shimmer while the view scrolls.
+    // Height is the sample peak in dBFS, the same in every lane: 0 dB fills it, WAVE_FLOOR and below is flat.
+    // On a linear scale, noise that is plain to hear at −40 dB would be a hundredth of the height.
+    const WAVE_FLOOR = -60;
+    const waveHeight = (peak: number) => peak > 0 ? Math.max(0, 1 - 20 * Math.log10(peak) / WAVE_FLOOR) : 0;
+    function drawWave(g: CanvasRenderingContext2D, { start, wave: { peaks, duration } }: WaveSpan, left: number, right: number, mid: number, reach: number) {
+        const x0 = xAt(start), amps: number[] = [];
+        // Columns are counted from the waveform's own start, so the shape does not shimmer while the view scrolls.
         const first = x0 + Math.floor((left - x0) / 2) * 2;
         for (let x = first; x <= right + 2; x += 2) {
-            const a = Math.max(0, Math.floor((fromX(x) - c.start) / duration * peaks.length));
-            const b = Math.min(peaks.length, Math.max(a + 1, Math.ceil((fromX(x + 2) - c.start) / duration * peaks.length)));
+            const a = Math.max(0, Math.floor((fromX(x) - start) / duration * peaks.length));
+            const b = Math.min(peaks.length, Math.max(a + 1, Math.ceil((fromX(x + 2) - start) / duration * peaks.length)));
             let peak = 0; for (let i = a; i < b; i++) peak = Math.max(peak, peaks[i] || 0);
-            amps.push(Math.max(.5, peak * scale * reach));
+            amps.push(Math.max(.5, waveHeight(peak) * reach));
         }
         g.beginPath();
         amps.forEach((amp, i) => g.lineTo(first + i * 2, mid - amp));
@@ -788,6 +794,14 @@ export function mountInspector(api: InspectorApi) {
             const bars = texty && typicalLength(tr) * pxPerSec < 60;
             // The clip's box inside the lane, below the separator.
             const y = film ? top + 1 + NAME_ROW : bars ? top + 10 : top + 4, bh = film ? 44 : bars ? 7 : hgt - 7;
+            // What the stem holds between the lines: tails, breaths and noise outside every clip. The clips cover the rest.
+            if (tr.stem) {
+                const left = Math.max(0, xAt(tr.stem.start)), right = Math.min(w, xAt(Math.min(limit(), tr.stem.start + tr.stem.wave.duration)));
+                g.save(); g.beginPath(); g.rect(left, y, Math.max(0, right - left), bh); g.clip();
+                g.globalAlpha = .55; g.fillStyle = ks.wave!;
+                drawWave(g, tr.stem, left, right, y + 28, 10);
+                g.restore();
+            }
             for (const c of tr.clips) {
                 const x0 = xAt(c.start), x1 = xAt(c.end);
                 if (x1 < 0 || x0 > w) continue;
@@ -802,7 +816,8 @@ export function mountInspector(api: InspectorApi) {
                 const wavy = !!c.wave?.peaks?.length, named = !(wavy && hgt < 40);
                 if (wavy) {
                     g.fillStyle = ks.wave!;
-                    if (named) drawWave(g, tr, c, left, left + cw, y + 28, 10); else drawWave(g, tr, c, left, left + cw, y + bh / 2, bh / 2 - 1);
+                    const span = tr.stem || { start: c.start, wave: c.wave! };
+                    if (named) drawWave(g, span, left, left + cw, y + 28, 10); else drawWave(g, span, left, left + cw, y + bh / 2, bh / 2 - 1);
                 }
                 if (c.speechStart != null && c.speechEnd != null) {
                     g.fillStyle = 'rgba(166,240,220,.85)';
