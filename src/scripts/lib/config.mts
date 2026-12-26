@@ -4,7 +4,9 @@ import type { CliArgs, ProjectConfig } from '../../types/project.js';
 import { errorMessage } from './errors.mjs';
 
 /** Flags that never take a value, so `--yes some/dir` keeps the dir as a positional argument. */
-const BOOL = new Set(['yes', 'force', 'no-cache', 'no-wait', 'no-deps', 'full', 'save', 'clear', 'with-deps', 'detach', 'stop', 'status']);
+export const BOOL = new Set(['yes', 'force', 'no-cache', 'no-wait', 'no-deps', 'full', 'save', 'clear', 'with-deps', 'detach', 'stop', 'status', 'plan', 'burn', 'loop', 'fixed', 'again', 'json', 'sound', 'remove', 'no-listen', 'replace', 'mute', 'help']);
+/** Flags that may be given several times: every value is kept. */
+const MANY = new Set(['drop', 'cue', 'fix']);
 
 export function parseArgs(argv: string[]) {
     const out: CliArgs = { _: [] };
@@ -17,13 +19,14 @@ export function parseArgs(argv: string[]) {
         const k = a.slice(2);
         const eq = k.indexOf('=');
         if (eq >= 0) {
-            out[k.slice(0, eq)] = k.slice(eq + 1);
+            const name = k.slice(0, eq), v = k.slice(eq + 1);
+            out[name] = MANY.has(name) ? [...((out[name] as string[]) ?? []), v] : v;
             continue;
         }
         const v = argv[i + 1];
         const takes = !BOOL.has(k) && v !== undefined && !v.startsWith('--') && (k !== 'shot' || /\.(png|jpe?g)$/i.test(v));
         if (takes) {
-            out[k] = v;
+            out[k] = MANY.has(k) ? [...((out[k] as string[]) ?? []), v] : v;
             i++;
         } else out[k] = true;
     }

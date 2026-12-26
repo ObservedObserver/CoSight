@@ -195,6 +195,19 @@ const isFree = (port: number) => new Promise((res) => {
     s.listen({ port, host: '127.0.0.1', exclusive: true }, () => s.close(() => res(true)));
 });
 
+/** The page in `dir`, configured as the project at `root` is, on a free port of its own for the length of one command. */
+export async function servePrivately(root: string, dir: string) {
+    let port = 0;
+    for (let k = 0; k < 60 && !port; k++) {
+        const p = 9100 + Math.floor(Math.random() * 800);
+        if (await isFree(p)) port = p;
+    }
+    if (!port) throw new Error('serveTree: no free port');
+    const server = await createTreeServer({ root, dir, port });
+    await server.listen();
+    return { url: `http://127.0.0.1:${port}`, close: () => server.close() };
+}
+
 /**
  * Where to load a tree from: the dev server's own route when it is running with this kit, else a private server.
  * Returns { url, close, via }: `url` replaces cfg.url for openPage / pageUrl.
@@ -208,13 +221,6 @@ export async function serveTree(cfg: ProjectConfig, id: string) {
             return { url: origin + TREE_PREFIX + id, via: 'dev server', close: async () => {} };
         }
     } catch {}
-    let port = 0;
-    for (let k = 0; k < 60 && !port; k++) {
-        const p = 9100 + Math.floor(Math.random() * 800);
-        if (await isFree(p)) port = p;
-    }
-    if (!port) throw new Error('serveTree: no free port');
-    const server = await createTreeServer({ root: cfg.dir, dir: checkpointDir(cfg.dir, id), port });
-    await server.listen();
-    return { url: `http://127.0.0.1:${port}`, via: 'private server', close: () => server.close() };
+    const { url, close } = await servePrivately(cfg.dir, checkpointDir(cfg.dir, id));
+    return { url, via: 'private server', close };
 }

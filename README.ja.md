@@ -32,6 +32,21 @@ npx cosight review
 
 [cosight パッケージ](https://www.npmjs.com/package/cosight) には `cosight` コマンドとその短縮形 `vk` が含まれています。プロジェクトの依存関係をインストールすると、プロジェクトのディレクトリで `npx vk` を使えます。
 
+## 実写素材を編集する
+
+録画した動画も、エージェントが話し言葉を引用しながら編集できます。
+
+```sh
+npx cosight@latest cut new my-cut --from ~/Movies/shoot
+cd my-cut
+npm install
+npx vk cut text talk
+npx vk cut place intro talk --from "最初の言葉" --to "最後の言葉"
+npx vk cut render
+```
+
+`talk` は読み込み一覧に表示された ID に置き換えてください。重ねた映像、タイトル、図は対応する言葉に固定されるため、前の部分を削ってもずれません。どの編集も取り消せます。macOS 26 では音声認識が手元のマシンで動きます。ほかの環境では文字起こしを読み込んでください。現在はコマンドラインのみの対応です。詳しくは[編集ガイド（英語）](docs/cutting-footage.md)を参照してください。
+
 ## ショットを修正してみる
 
 1. 5.32 秒付近で一時停止し、**M** キーを押します。「青い点をもう少し大きくしてください」と入力し、**Enter** キーで保存します。

@@ -2,6 +2,7 @@ import type { Browser } from 'playwright-core';
 /** Lays images out in a labelled grid with the browser we already have, and saves one JPEG. */
 import fs from 'node:fs';
 import path from 'node:path';
+import { patiently } from './core.mjs';
 
 /**
  * items: [{ buf: Buffer (jpeg|png), label }]; tile: tile width in CSS px; cols: columns.
@@ -30,7 +31,7 @@ export async function writeSheets(browser: Browser, items: { buf: Buffer, label:
         await page.setContent(html, { waitUntil: 'load' });
         const { dir, name, ext } = path.parse(file);
         const out = items.length > perSheet ? path.join(dir, `${name}-${s + 1}${ext || '.jpg'}`) : file;
-        fs.writeFileSync(out, await page.screenshot({ type: 'jpeg', quality, fullPage: true }));
+        fs.writeFileSync(out, await patiently(() => page.screenshot({ type: 'jpeg', quality, fullPage: true })));
         await page.close();
         files.push(out);
     }

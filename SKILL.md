@@ -1,11 +1,19 @@
 ---
 name: video-kit
-description: Use CoSight to create a web video project, preview and check frames, respond to review notes, compare revisions, and export a finished film on explicit request.
+description: Use CoSight to edit real footage by quoting what is said, create a web video project, preview and check frames, respond to review notes, compare revisions, and export a finished film on explicit request.
 ---
 
 # CoSight
 
 Run commands beside `video-kit.json`. In this guide, `vk` means the project's `./node_modules/.bin/vk` or the executable in this skill's directory. See the [README](README.md) for installation and project setup.
+
+## Cut footage
+
+If the project has a `film.json`, or the user gives you video files to edit, use `vk cut`. Follow [Cutting footage](docs/cutting-footage.md). The rest of this guide is for films drawn by code.
+
+1. Import with `vk cut new FOLDER --from PATH`, then read `vk cut text ID` before choosing anything. Pictures alone do not show that a clip starts mid-sentence.
+2. Agree on what the film should say. Place speech by quoting it, then add covers and graphics with `--on "words"`.
+3. After each round, run `vk cut render`, `vk cut check` and `vk cut sheet`. Look at the sheet and fix real problems. Tell the user which places you could not judge by ear.
 
 ## Check a draft
 
