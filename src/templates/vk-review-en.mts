@@ -137,6 +137,8 @@ export default {
     "timeline.search": "Find text or shots",
     "timeline.slider": "Timeline. Use the left and right arrows to step by frame.",
     "timeline.locate": "Find playhead",
+    "timeline.bar": "Timeline scroll bar",
+    "timeline.barHint": "Drag to see other parts of the film",
     "timeline.cuts": "Cuts",
     "timeline.clip": "Clip {0}",
     "timeline.unnamed": "No shot names available. This range comes from the cut points.",

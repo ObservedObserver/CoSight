@@ -210,7 +210,7 @@ let draftRound: number | null = null;   // the round it was started in, when tha
 let picked: Target | null = null;
 let inspectorApi: Inspector | null = null, picker: Picker | null = null;
 let axis: Axis | null = null;
-let chapters: AxisChapter[] = [], axisCuts: number[] = [], viewed: { a: number; b: number } | null = null;
+let chapters: AxisChapter[] = [], axisCuts: number[] = [];
 let changes: AxisChange[] = [], pickChange: (id: string) => void = () => {};
 let lastTimeText = '';
 let cachedCutsSrc: number[] | null = null, cachedCutsPerSec = 0, cachedCuts: number[] = [];
@@ -1565,14 +1565,14 @@ function plainMarks(): Axis {
   };
   return {
     setNotes(next) { rows = next; draw(); }, setChanges(next, choose) { stretches = next; pick = choose; draw(); },
-    setTime() { if (total !== drawn) draw(); }, setTimeline() {}, setView() {},
+    setTime() { if (total !== drawn) draw(); }, setTimeline() {},
   };
 }
 // The axis draws reviewers, chapters and changes around the bar. A blind viewer must not see any of it.
 if (!blind) import('./vk-review-axis.js').then(({ mountAxis }) => {
   axis = mountAxis({ tc: shortTime, total: () => total, hidden: () => hiddenPeople, openNote,
     toggle: (key) => { if (!hiddenPeople.delete(key)) hiddenPeople.add(key); renderNotes(); axis?.setNotes(notes); } });
-  axis.setNotes(notes); axis.setTimeline(chapters, axisCuts); axis.setChanges(changes, pickChange); axis.setView(viewed); axis.setTime(cur);
+  axis.setNotes(notes); axis.setTimeline(chapters, axisCuts); axis.setChanges(changes, pickChange); axis.setTime(cur);
 }).catch(e => {
   // A dev server started before the axis existed does not serve the module. The marks it is used for most stay on the bar.
   console.warn('axis unavailable', e);
@@ -1592,7 +1592,6 @@ if (!blind) import('./vk-review-inspector.js').then(({ mountInspector }) => moun
   extraTracks: () => extraTimeline.tracks, extraVersion: () => extraTimeline.version, clipActions: (c) => extraTimeline.actions?.(c) || [],
   range: markedRange, playing: () => playing,
   onTimeline: (info) => { chapters = info.chapters; axisCuts = info.cuts; axis?.setTimeline(chapters, axisCuts); },
-  onView: (range) => { viewed = range; axis?.setView(range); },
 })).then((inspector) => {
   inspectorApi = inspector;
   $('side-tabs').append($('copy')); showCopy();

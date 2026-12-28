@@ -125,6 +125,7 @@ export function mountInspector(api: InspectorApi) {
     const assembly = node('section'); assembly.id = 'assembly'; assembly.setAttribute('aria-label', msg('timeline.readOnly'));
     assembly.innerHTML = `
       <div id="assembly-notice"><span id="assembly-note" hidden></span></div>
+      <div id="timeline-bar" class="whole"><div id="timeline-bar-track" role="scrollbar" tabindex="0" aria-controls="timeline-scroll" aria-orientation="horizontal" aria-valuemin="0" aria-label="${htmlText('timeline.bar')}" title="${htmlText('timeline.barHint')}"><i id="timeline-thumb"></i></div></div>
       <div id="assembly-grid"><div id="lane-labels"></div><div id="timeline-scroll"><div id="timeline-space"><canvas id="assembly-canvas" tabindex="0" role="slider" aria-label="${htmlText('timeline.slider')}" aria-valuemin="0"></canvas></div></div></div>
 `;
     document.body.append(assembly);
@@ -151,7 +152,6 @@ export function mountInspector(api: InspectorApi) {
         $('timeline-scale').hidden = !open;
         if (remember) try { localStorage.setItem(DRAWER_KEY, open ? '1' : '0'); } catch {}
         if (open) { resize(); locate(); } else api.fit();
-        sendView();
     }
     $('timeline-toggle').hidden = false;
     $('timeline-toggle').onclick = () => setDrawer(!drawerOpen);
@@ -600,12 +600,45 @@ export function mountInspector(api: InspectorApi) {
         $('timeline-zoom-out').disabled = span >= limit();
         $('timeline-zoom-in').disabled = span <= MIN_SPAN;
     }
-    let seenView = '';
-    function sendView() {
-        const whole = !drawerOpen || !mounted || shown() >= limit();
-        const range = whole ? null : { a: fromX(0), b: fromX(scroll.clientWidth) }, key = range ? range.a.toFixed(3) + ':' + range.b.toFixed(3) : '';
-        if (key !== seenView) { seenView = key; api.onView(range); }
+    // The scroll bar over the ruler. Its track is the whole film, as wide as the axis, and the thumb is the stretch shown below.
+    const bar = $('timeline-bar'), barTrack = $('timeline-bar-track'), thumb = $('timeline-thumb'), MIN_THUMB = 24;
+    const thumbWidth = () => Math.max(MIN_THUMB, barTrack.clientWidth * shown() / limit());
+    const barRoom = () => Math.max(1, barTrack.clientWidth - thumbWidth()), scrollRoom = () => Math.max(1, width - scroll.clientWidth);
+    function drawBar() {
+        bar.classList.toggle('whole', shown() >= limit());   // it keeps its height, so zooming never moves the tracks
+        thumb.style.width = thumbWidth() + 'px';
+        thumb.style.left = Math.min(1, scroll.scrollLeft / scrollRoom()) * barRoom() + 'px';
+        barTrack.setAttribute('aria-valuemax', String(Math.max(0, limit() - shown()))); barTrack.setAttribute('aria-valuenow', String(fromX(0)));
+        barTrack.setAttribute('aria-valuetext', `${api.tc(fromX(0))} – ${api.tc(fromX(scroll.clientWidth))}`);
     }
+    function scrollByHand(left: number) { following = false; place(left); repaint(); }
+    let grip: { id: number; x: number } | null = null;   // where on the thumb it is held
+    barTrack.addEventListener('pointerdown', e => {
+        if (e.button !== 0 || !mounted) return;
+        const box = thumb.getBoundingClientRect(), on = e.clientX >= box.left && e.clientX <= box.right;
+        grip = { id: e.pointerId, x: on ? e.clientX - box.left : box.width / 2 };   // pressed beside it, the thumb comes to the pointer
+        barTrack.setPointerCapture(e.pointerId);
+        bar.classList.add('dragging');
+        if (!on) dragBar(e);
+    });
+    function dragBar(e: PointerEvent) {
+        if (grip?.id !== e.pointerId) return;
+        scrollByHand((e.clientX - barTrack.getBoundingClientRect().left - grip.x) / barRoom() * scrollRoom());
+    }
+    barTrack.addEventListener('pointermove', dragBar);
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) barTrack.addEventListener(name, e => {
+        if (grip?.id !== e.pointerId) return;
+        grip = null; bar.classList.remove('dragging');
+        if (name === 'pointerup') barTrack.blur();   // the arrows go back to stepping frames
+    });
+    barTrack.addEventListener('keydown', e => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const page = scroll.clientWidth, at = scroll.scrollLeft;
+        const to = ({ ArrowLeft: at - page / 10, ArrowRight: at + page / 10, PageUp: at - page * .9, PageDown: at + page * .9, Home: 0, End: width } as Record<string, number>)[e.key];
+        if (to === undefined) return;
+        e.preventDefault(); e.stopPropagation();   // the page steps frames with the same arrows
+        scrollByHand(to);
+    });
     let paintFrame = 0;
     function repaint() {
         dirty = true;
@@ -849,7 +882,7 @@ export function mountInspector(api: InspectorApi) {
         g.fillStyle = '#f7f8f8'; g.fillRect(xAt(now) - 1, 0, 2, h);
         const head = xAt(now); backButton.hidden = head >= -1 && head <= w + 1;
         canvas.setAttribute('aria-valuemax', String(limit())); canvas.setAttribute('aria-valuenow', String(now)); canvas.setAttribute('aria-valuetext', api.tc(now));
-        sendView();
+        drawBar();
     }
     let drag: { id: number; x: number; left: number } | null = null, pinch: { distance: number; span: number; time: number } | null = null, suppressSeek = false;
     canvas.addEventListener('pointerdown', e => {

@@ -137,6 +137,8 @@ export default {
     "timeline.search": "搜台词、镜头",
     "timeline.slider": "组装时间线，使用左右方向键逐帧定位",
     "timeline.locate": "回到播放头",
+    "timeline.bar": "时间线滚动条",
+    "timeline.barHint": "拖动，查看全片的其他位置",
     "timeline.cuts": "切点区间",
     "timeline.clip": "片段 {0}",
     "timeline.unnamed": "工程未提供镜头名称；此区间来自现有切点。",
