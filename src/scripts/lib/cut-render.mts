@@ -15,7 +15,8 @@ import { sourceFrame } from '../../templates/vk-cut.mjs';
 import { audioCodec, capture, encoderArgs, launch, openPage, patiently, pool, resourceFiles, run, sha, sourceHash, step, usableProfile, writeJsonAtomic, readJson } from './core.mjs';
 import { EARLY, Footage, FRAME_BYTES, loudnessOf, pictureAt, RATE, seekTo } from './footage.mjs';
 import { renderGuard } from './resources.mjs';
-import { audioInput, join, quietFloor, wordsOf, type Word } from './transcript.mjs';
+import { captionLines, srtTime } from '../../templates/vk-transcript.mjs';
+import { audioInput, quietFloor, wordsOf, type Word } from './transcript.mjs';
 import { servePrivately } from './tree-server.mjs';
 
 /** Raise when the same input would come out different. */
@@ -68,42 +69,16 @@ export function captionsOf(ctx: Pick<CutContext, 'doc' | 'film' | 'words'>): Cap
     return out.map((c, i) => ({ ...c, end: Math.max(c.start + 1, Math.min(c.end, out[i + 1]?.start ?? Infinity)) }));
 }
 function linesOf({ doc, film, words }: Pick<CutContext, 'doc' | 'film' | 'words'>, clips: PlacedClip[]): Caption[] {
-    const said = clips.flatMap(c => wordsOf(words.get(c.media!)!, c, doc.fps).map(w => ({ ...w, last: c.heard[1] }))).sort((a, b) => a.start - b.start);
-    const stops = (w: { text: string }) => /[.?!…。？！]["'”’)]*$/.test(w.text), text = (ws: typeof said) => join(ws), fits = 44, soon = 0.7 * doc.fps;
-    const wide = (s: string) => [...s].reduce((n, ch) => n + (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}，。！？、；：]/u.test(ch) ? 2 : 1), 0);
-    // what is said in one breath, then a very short one joins its neighbour where both fit on a line
-    const runs: (typeof said)[] = [];
-    said.forEach((w, i) => { const prev = said[i - 1]; if (!prev || stops(prev) || w.start - prev.end >= soon) runs.push([w]); else runs.at(-1)!.push(w); });
-    for (let i = 1; i < runs.length;) {
-        const a = runs[i - 1], b = runs[i], short = Math.min(wide(text(a)), wide(text(b))) <= 12;
-        if (short && b[0].start - a.at(-1)!.end < soon && wide(text([...a, ...b])) <= fits) runs.splice(i - 1, 2, [...a, ...b]); else i++;
-    }
-    const cues: (typeof said)[] = [];
-    for (const run of runs) {
-        // lines of even length, sooner after a comma than in the middle of a phrase
-        const best: { cost: number; from: number }[] = [{ cost: 0, from: 0 }];
-        for (let j = 1; j <= run.length; j++) {
-            best[j] = { cost: Infinity, from: j - 1 };
-            for (let i = j - 1; i >= 0; i--) {
-                const w = wide(text(run.slice(i, j)));
-                if (w > fits && i < j - 1) break;
-                const cost = best[i].cost + (Math.max(0, fits - w) / fits) ** 2 + 0.05 - (j < run.length && /[,，;；:：、]$/.test(run[j - 1].text) ? 0.12 : 0);
-                if (cost < best[j].cost) best[j] = { cost, from: i };
-            }
-        }
-        const lines: (typeof said)[] = [];
-        for (let j = run.length; j > 0; j = best[j].from) lines.unshift(run.slice(best[j].from, j));
-        cues.push(...lines);
-    }
-    return cues.map((cue, i) => {
-        const next = cues[i + 1], last = cue.at(-1)!, start = Math.round(cue[0].start), begins = i === 0 || stops(cues[i - 1].at(-1)!);
-        const end = Math.round(Math.min(Math.max(last.end + 0.25 * doc.fps, start + 0.8 * doc.fps), last.last, next ? next[0].start : film.frames));
-        // where a cut took away the start of a sentence, what is left still begins with a capital
-        return { start, end: Math.max(start + 1, end), text: text(cue).replace(/[，。]$/, '').replace(/^["'“‘(]*\p{Ll}/u, m => (begins ? m.toUpperCase() : m)) };
+    const said = clips.flatMap(c => wordsOf(words.get(c.media!)!, c, doc.fps).map(w => ({ ...w, heardUntil: c.heard[1] }))).sort((a, b) => a.start - b.start);
+    const lines = captionLines(said, doc.fps);
+    return lines.map((line, i) => {
+        const last = line.last, start = Math.round(line.start);
+        const end = Math.round(Math.min(Math.max(last.end + 0.25 * doc.fps, start + 0.8 * doc.fps), last.heardUntil, lines[i + 1]?.start ?? film.frames));
+        return { start, end: Math.max(start + 1, end), text: line.text };
     });
 }
 export function srt(captions: Caption[], fps: number) {
-    const t = (f: number) => { const ms = Math.round(f / fps * 1000), p = (n: number, w = 2) => String(n).padStart(w, '0'); return `${p(Math.floor(ms / 3.6e6))}:${p(Math.floor(ms / 6e4) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
+    const t = (f: number) => srtTime(Math.round(f / fps * 1000));
     return captions.map((c, i) => `${i + 1}\n${t(c.start)} --> ${t(c.end)}\n${c.text}\n`).join('\n');
 }
 

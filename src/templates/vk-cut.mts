@@ -3,6 +3,7 @@
  * the command line and the browser share one set of rules. See src/types/cut.d.ts for the document.
  */
 import type { ClipMoment, CutChange, CutClip, CutDoc, CutOp, CutOutcome, CutProblem, CutTrack, Moment, OrderChange, PlacedClip, ResolvedCut, SourceMoment, TrackKind } from '../types/cut.js';
+export type * from '../types/cut.js';
 
 export class CutError extends Error {
     code: string;

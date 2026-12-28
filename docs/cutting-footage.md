@@ -92,6 +92,37 @@ Times are whole frames at the film's rate. `in`, `out` and `src` count from the 
 
 `at` is a source moment, a clip edge (`{"clip": "main/story", "edge": "end", "offset": -30}`) or a film frame. `cues` holds named moments of the same kinds. `zoom` takes 1 to 8, `focus` its center as `[x, y]` fractions, and `fit` is `contain` or `cover`. `lead` and `tail` let sound start before or run after its picture. `mid` is the middle of the word an anchor belongs to. The word counts as cut once its middle is gone. Captions take `size` and `pos` (`bottom` or `top`). Unknown fields are refused. Field names are listed in [cut.d.ts](https://github.com/ObservedObserver/CoSight/blob/main/src/types/cut.d.ts).
 
+## Use the cut engine in another editor
+
+The CLI owns the cut format and editing rules. Import the same functions from the
+CoSight package in Node or a browser. The editing functions do no file or device I/O.
+
+```ts
+import { applyOps, validate, type CutDoc, type CutOp } from 'cosight/cut'
+
+export function propose(doc: CutDoc) {
+    const edits: CutOp[] = [{ op: 'cutout', clip: 'main/story', from: 1400, to: 1430 }]
+    return applyOps(validate(doc), edits)
+}
+```
+
+Here the frames are measured from the start of the source. The example removes
+frames 1400 through 1429. For several gaps in one clip, work from the last gap
+back to the first so the original clip ID keeps pointing to the earlier material.
+`applyOps` returns a new document, the resolved positions before and after the
+edit, and the changes. A failed operation leaves the input intact. Hosts should
+keep the original until approval and check that it is still the reviewed revision.
+
+`cosight/transcript` shares word alignment, corrections, caption line breaks
+and subtitle parsing. `parseSubtitleCues(text)` preserves cue boundaries in seconds
+and rejects partial imports. The CLI uses its permissive `'cli'` mode. Both skip
+WebVTT notes and style blocks. Use `import.meta.resolve('cosight/transcribe.swift')`
+to locate the macOS recognizer source. The host handles compilation and audio input.
+
+Keep UI state, persistence and rendering in the host. When adding a rule, test the
+plugin first, then verify the same input in each consumer. A plugin checkout can
+be built and tested without a desktop checkout.
+
 ## Footage it handles
 
 It reads what FFmpeg reads, including H.264, HEVC, ProRes, AV1 and VP9. Uneven frame rates, camera rotation, interlaced pictures and late sound are handled. With several sound tracks the first that is not silent is used. Choose another with `vk cut media ID --track 2`. Damaged stretches are named after a render.

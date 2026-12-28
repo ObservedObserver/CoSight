@@ -11,6 +11,17 @@ do
     (
         cd "$work/$app"
         npm install --no-audit --no-fund
+        cat > src/shared-cut.ts <<'TS'
+import { applyOps, newCut, type CutDoc, type CutOp } from 'cosight/cut';
+import { fixed, type Word } from 'cosight/transcript';
+const source: CutDoc = newCut(24, 1280, 720);
+const insert: CutOp = { op: 'insert', track: 'main', clip: { id: 'g', text: 'Title', frames: 24 } };
+export const result = applyOps(source, insert);
+export const words: Word[] = fixed([]);
+// A missing transitive declaration would silently turn this type into any.
+// @ts-expect-error the movie frame rate is numeric
+source.fps = '24';
+TS
         ./node_modules/.bin/tsc --noEmit
         ./node_modules/.bin/vk doctor
         test -s node_modules/cosight/docs/agent-guide.md
@@ -21,6 +32,13 @@ do
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import videoKit from 'cosight/vite';
+import { newCut, applyOps } from 'cosight/cut';
+import { fixed } from 'cosight/transcript';
+import fs from 'node:fs';
+assert.ok(fs.statSync(new URL(import.meta.resolve('cosight/transcribe.swift'))).size > 0);
+assert.deepEqual(fixed([]), []);
+assert.equal(applyOps(newCut(24, 1280, 720), { op: 'insert', track: 'main',
+    clip: { id: 'g', text: 'Title', frames: 24 } }).after.frames, 24);
 const server = await createServer({
     configFile: false, plugins: [videoKit()],
     server: { host: '127.0.0.1', port: 0 },
