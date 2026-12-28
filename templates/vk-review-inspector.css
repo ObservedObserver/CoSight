@@ -90,6 +90,16 @@ body:not(.timeline-open) #assembly { display: none; }
 #assembly-note { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 #thumbs-action[hidden] { display: none; }
 #thumbs-action:disabled { opacity: .5; }
+/* The scroll bar: the whole film from edge to edge, so the thumb lines up with the chapters on the axis. */
+#timeline-bar { padding: 0 var(--axis-end, 16px) 0 var(--gutter); }
+#timeline-bar.whole { visibility: hidden; }
+#timeline-bar-track { position: relative; height: 16px; touch-action: none; user-select: none; -webkit-user-select: none; }
+#timeline-bar-track::before { content: ''; position: absolute; left: 0; right: 0; top: 5px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.05); }
+#timeline-bar-track:focus-visible { outline-offset: -1px; border-radius: 4px; }
+#timeline-thumb { position: absolute; top: 0; bottom: 0; }
+#timeline-thumb::before { content: ''; position: absolute; left: 0; right: 0; top: 5px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.26); }
+#timeline-bar-track:hover #timeline-thumb::before { background: rgba(255,255,255,.4); }
+#timeline-bar.dragging #timeline-thumb::before { background: rgba(255,255,255,.55); }
 #assembly-grid { max-height: 34vh; overflow-y: auto; display: flex; align-items: flex-start; }
 #lane-labels { width: var(--gutter); flex-shrink: 0; border-right: 1px solid var(--line2); }
 .lane-ruler { height: 26px; display: flex; align-items: center; padding-left: 8px; }
@@ -100,7 +110,8 @@ body:not(.timeline-open) #assembly { display: none; }
 .lane-label .solo { flex: none; width: 24px; min-height: 0; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--dim); }
 .lane-label .solo:hover { background: var(--hover); color: var(--ink); }
 .lane-label .solo[aria-pressed=true] { background: var(--ink); color: var(--bg); }
-#timeline-scroll { flex: 1; min-width: 0; margin-right: var(--axis-end, 16px); overflow-x: auto; overflow-y: hidden; }
+#timeline-scroll { flex: 1; min-width: 0; margin-right: var(--axis-end, 16px); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+#timeline-scroll::-webkit-scrollbar { display: none; }
 #timeline-space { position: relative; }
 #assembly-canvas { display: block; position: sticky; left: 0; cursor: crosshair; touch-action: pan-x pan-y; user-select: none; outline-offset: -2px; }
 #assembly-canvas.is-panning { cursor: grabbing; }

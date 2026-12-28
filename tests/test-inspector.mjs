@@ -153,7 +153,50 @@ try {
     ok('a shot can be the subject of a note, the music bed cannot', picks.length === 2 && picks[0] === 'shots/shot-b' && picks[1] === null);
     ok('clicking clips keeps the notes open', await page.locator('#notes-pane').isVisible());
 
+    // The scroll bar over the ruler: the film from edge to edge, with the stretch shown below as its thumb.
+    const barParts = () => page.evaluate(() => {
+        const box = id => { const r = document.getElementById(id).getBoundingClientRect(); return { left: r.left, width: r.width, y: r.top + r.height / 2 }; };
+        return { axis: box('track'), track: box('timeline-bar-track'), thumb: box('timeline-thumb'), shown: getComputedStyle(document.getElementById('timeline-bar')).visibility === 'visible', top: document.getElementById('assembly-canvas').getBoundingClientRect().top };
+    });
+    const clock = () => page.locator('#time').textContent();
+    // The thumb is redrawn a frame after the tracks move.
+    const settledBar = async () => {
+        await page.waitForFunction(() => {
+            const e = document.querySelector('#timeline-scroll'), t = document.querySelector('#timeline-bar-track').getBoundingClientRect(), b = document.querySelector('#timeline-thumb').getBoundingClientRect();
+            return getComputedStyle(document.getElementById('timeline-bar')).visibility === 'visible' && Math.abs((b.left - t.left) / t.width - e.scrollLeft / e.scrollWidth) < .003 && Math.abs(b.width / t.width - e.clientWidth / e.scrollWidth) < .003;
+        });
+        return barParts();
+    };
+    await page.waitForTimeout(250);   // the clicks above moved the playhead, and the timeline goes to it within a tenth of a second
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('timeline-bar')).visibility === 'hidden');
+    const all = await barParts();
+    ok('with the whole film shown there is nothing to scroll', !all.shown);
+    await page.selectOption('#timeline-zoom', '2');
+    let bar = await settledBar();
+    const time = await clock();
+    ok('the scroll bar spans the same width as the chapters', bar.shown && Math.abs(bar.track.left - bar.axis.left) < 1 && Math.abs(bar.track.width - bar.axis.width) < 1);
+    ok('zooming does not move the tracks up or down', bar.top === all.top);
+    ok('nothing is drawn over the chapters any more', await page.locator('#track-view').count() === 0);
+    await page.mouse.click(bar.track.left + bar.track.width * .1, bar.track.y);
+    bar = await settledBar();
+    ok('a press beside the thumb brings it there', Math.abs(bar.thumb.left - bar.track.left) < 2);
+    await page.mouse.move(bar.thumb.left + 10, bar.thumb.y); await page.mouse.down();
+    await page.mouse.move(bar.thumb.left + 10 + bar.track.width * .5, bar.thumb.y + 60, { steps: 5 }); await page.mouse.up();
+    const dragged = await settledBar();
+    ok('dragging the thumb moves the tracks by the same stretch of film', Math.abs(dragged.thumb.left - bar.thumb.left - bar.track.width * .5) < 2);
+    await page.mouse.move(dragged.thumb.left + 10, dragged.thumb.y); await page.mouse.down();
+    await page.mouse.move(dragged.thumb.left + 5000, dragged.thumb.y, { steps: 3 }); await page.mouse.up();
+    bar = await settledBar();
+    ok('it stops at the end of the film', Math.abs(bar.thumb.left + bar.thumb.width - bar.track.left - bar.track.width) < 2);
+    await page.locator('#timeline-bar-track').focus(); await page.keyboard.press('Home');
+    ok('the keyboard scrolls it too', Math.abs((await settledBar()).thumb.left - bar.track.left) < 2);
+    await page.keyboard.press('ArrowRight');
+    ok('an arrow scrolls the timeline a little', (await settledBar()).thumb.left > bar.track.left + 5);
+    ok('scrolling never moves the playhead', await clock() === time);
+    await page.locator('#timeline-bar-track').blur();
+
     // The view follows playback until the reviewer scrolls it, then again from the next jump or play.
+    await page.selectOption('#timeline-zoom', { label: '显示全片' });
     const left = () => timeline.evaluate(e => e.scrollLeft);
     const head = () => page.evaluate(() => document.querySelector('#locate-playhead').hidden);
     await page.selectOption('#timeline-zoom', '2');
@@ -186,6 +229,25 @@ try {
     await page.click('#play');
     await page.waitForTimeout(350);
     ok('picture waits for delayed audio instead of silently playing ahead', (await page.locator('#time').textContent()).startsWith('00:02.00'));
+    // Every jump shows this status for a moment. A row that wrapped for it threw the axis up and shrank the picture.
+    const jumps = [], viewport = page.viewportSize();
+    await page.evaluate(() => {   // a project with notes and a mix has these in the row too
+        document.querySelector('#note-pos').textContent = '3 / 12';
+        for (const id of ['note-nav', 'mix-wrap']) document.getElementById(id).hidden = false;
+    });
+    for (let width = 821; width <= 1400; width += 20) {
+        await page.setViewportSize({ width, height: 900 });
+        const [shown, empty] = await page.evaluate(() => {
+            const status = document.querySelector('#audio-status'), text = status.textContent, height = () => document.querySelector('#row').offsetHeight;
+            const shown = text && height(); status.textContent = '';
+            const empty = height(); status.textContent = text;
+            return [shown, empty];
+        });
+        if (shown !== empty) jumps.push(`${width}: ${empty} → ${shown}`);
+    }
+    await page.setViewportSize(viewport);
+    assert.deepEqual(jumps, [], 'the playback row keeps its height while audio loads');
+    ok('the playback row keeps its height while audio loads', true);
     await page.click('#play'); // abort a pending play promise
     releaseAudio();
     await page.waitForFunction(() => document.querySelector('#audio').readyState >= 3);

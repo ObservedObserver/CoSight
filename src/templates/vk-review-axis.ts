@@ -163,7 +163,6 @@ const css = `
 #track-parts div span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #track-parts div.now { background: #2b2e34; color: var(--ink); }
 #track-parts svg { position: absolute; left: 0; bottom: 2px; width: 100%; height: 5px; pointer-events: none; }
-#track-view { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 1.5px solid var(--text); border-radius: 4px; pointer-events: none; }
 @media (max-width: 540px) { #axis .axis-name { padding: 0 15px 0 10px; } #axis button.axis-name { gap: 4px; } }
 #axis-pop { position: absolute; z-index: 50; bottom: calc(100% + 10px); width: 360px; max-width: 100%; padding: 10px 14px 12px; border-radius: 8px; background: #1b1d21; box-shadow: 0 0 0 1px rgba(255,255,255,.16), 0 12px 32px rgba(0,0,0,.6); font-size: 13px; line-height: 20px; color: var(--ink); pointer-events: none; }
 #axis-pop time { font: 12px/18px var(--mono); color: var(--dim); }
@@ -180,12 +179,12 @@ const nameOf = (role?: string) => role || msg('axis.you');
 
 export function mountAxis(api: AxisApi) {
     const style = document.createElement('style'); style.textContent = css; document.head.append(style);
-    const axis = $('axis'), people = $('axis-people'), changesBox = $('axis-changes'), track = $('track'), parts = $('track-parts'), view = $('track-view');
+    const axis = $('axis'), people = $('axis-people'), changesBox = $('axis-changes'), track = $('track'), parts = $('track-parts');
     const line = node('i'); line.id = 'axis-now'; axis.prepend(line);
     const pop = node('div'); pop.id = 'axis-pop'; pop.setAttribute('role', 'tooltip'); pop.hidden = true; axis.append(pop);
 
     let notes: AxisNote[] = [], chapters: AxisChapter[] = [], cuts: number[] = [], changes: AxisChange[] = [];
-    let pick: (id: string) => void = () => {}, range: { a: number; b: number } | null = null, now = 0;
+    let pick: (id: string) => void = () => {}, now = 0;
     let width = track.clientWidth, total = api.total();
     let drawn: { button: HTMLButtonElement; notes: AxisNote[] }[] = [], sections: HTMLElement[] = [];
     let opened: string | null = null, picked: string | null = null;   // last item each kind of mark went to
@@ -341,11 +340,6 @@ export function mountAxis(api: AxisApi) {
         }
         markNow();
     }
-    function drawView() {
-        view.hidden = !range || !total;
-        if (!range || !total) return;
-        view.style.left = px(X(range.a)); view.style.width = px(Math.max(6, X(range.b) - X(range.a)));
-    }
 
     // ---------- changes ----------
     function drawChanges() {
@@ -398,7 +392,7 @@ export function mountAxis(api: AxisApi) {
         to.focus();
     });
 
-    function draw() { drawParts(); drawPeople(); drawChanges(); drawView(); }
+    function draw() { drawParts(); drawPeople(); drawChanges(); }
     /** The length is known only once the film has loaded, and nothing announces it. */
     function measure() {
         const w = track.clientWidth, t = api.total();
@@ -414,7 +408,6 @@ export function mountAxis(api: AxisApi) {
         setNotes(next: AxisNote[]) { notes = next; if (!measure()) drawPeople(); },
         setTimeline(next: AxisChapter[], at: number[]) { chapters = next; cuts = at; if (!measure()) drawParts(); },
         setChanges(rows: AxisChange[], choose: (id: string) => void) { changes = rows; pick = choose; picked = null; if (!measure()) drawChanges(); },
-        setView(next: { a: number; b: number } | null) { range = next; if (!measure()) drawView(); },
         setTime(t: number) { now = t; if (api.total() !== total) measure(); else markNow(); },
     };
 }

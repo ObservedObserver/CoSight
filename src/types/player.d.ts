@@ -66,8 +66,6 @@ export interface InspectorApi extends Player {
     playing(): boolean;
     /** The timeline was rebuilt: what the axis draws from it. */
     onTimeline(info: { chapters: AxisChapter[]; cuts: number[] }): void;
-    /** The stretch the open drawer shows, null when it is closed or shows the whole film. */
-    onView(range: { a: number; b: number } | null): void;
 }
 interface PanelApi extends Player {
     inspector: Inspector;
