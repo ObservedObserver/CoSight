@@ -186,6 +186,25 @@ try {
     await page.click('#play');
     await page.waitForTimeout(350);
     ok('picture waits for delayed audio instead of silently playing ahead', (await page.locator('#time').textContent()).startsWith('00:02.00'));
+    // Every jump shows this status for a moment. A row that wrapped for it threw the axis up and shrank the picture.
+    const jumps = [], viewport = page.viewportSize();
+    await page.evaluate(() => {   // a project with notes and a mix has these in the row too
+        document.querySelector('#note-pos').textContent = '3 / 12';
+        for (const id of ['note-nav', 'mix-wrap']) document.getElementById(id).hidden = false;
+    });
+    for (let width = 821; width <= 1400; width += 20) {
+        await page.setViewportSize({ width, height: 900 });
+        const [shown, empty] = await page.evaluate(() => {
+            const status = document.querySelector('#audio-status'), text = status.textContent, height = () => document.querySelector('#row').offsetHeight;
+            const shown = text && height(); status.textContent = '';
+            const empty = height(); status.textContent = text;
+            return [shown, empty];
+        });
+        if (shown !== empty) jumps.push(`${width}: ${empty} → ${shown}`);
+    }
+    await page.setViewportSize(viewport);
+    assert.deepEqual(jumps, [], 'the playback row keeps its height while audio loads');
+    ok('the playback row keeps its height while audio loads', true);
     await page.click('#play'); // abort a pending play promise
     releaseAudio();
     await page.waitForFunction(() => document.querySelector('#audio').readyState >= 3);

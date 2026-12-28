@@ -136,7 +136,7 @@ let D: Director | null = null, total = 0, rate = 1, playing = false, busy = fals
 let audioFailed = false, audioAttempt = 0, audioLoad = 0;
 const needsAudio = () => audioSrc && !(Number.isFinite(audio.duration) && film0 >= audio.duration);
 // Shown while it needs attention. Sound that simply works says nothing.
-const audioStatus = (s: string) => { $('audio-status').textContent = s; };
+const audioStatus = (s: string) => { $('audio-status').textContent = $('audio-status').title = s; };   // the title is whole where the row cuts it short
 function audioFailure(message: string) {
   pause(); audioFailed = true;
   audioStatus(msg('audio.unavailable'));
