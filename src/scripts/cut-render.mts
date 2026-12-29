@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CutDoc } from '../types/cut.js';
 import { resolveCut, validate } from '../templates/vk-cut.mjs';
+import { cutWords, type Transcript } from '../templates/vk-transcript.mjs';
 import { resolveProfile } from './lib/core.mjs';
 import { renderCut } from './lib/cut-render.mjs';
 import { Footage } from './lib/footage.mjs';
@@ -37,10 +38,13 @@ export interface RenderDocumentOptions {
     out: string;
     /** All prepared graphics, including any titles and burned-in captions. */
     layers: RenderLayer[];
+    /** Source transcripts by media ID, before corrections. Used for mixing and optional SubRip output. */
+    transcripts?: Record<string, Transcript>;
     onProgress?: (percent: number) => void;
 }
 export interface CutRender {
     file: string;
+    /** Path to the new subtitle file, or null when no captions exist or another SRT was already there. */
     srt: string | null;
     frames: number;
     pieces: number;
@@ -54,7 +58,7 @@ export interface CutRender {
 }
 
 /** Render at the document size and rate without loading a project, Vite or Chromium. */
-export async function renderDocument({ doc, dir, ffmpeg, out, layers, onProgress }: RenderDocumentOptions): Promise<CutRender> {
+export async function renderDocument({ doc, dir, ffmpeg, out, layers, transcripts = {}, onProgress }: RenderDocumentOptions): Promise<CutRender> {
     const film = resolveCut(validate(doc));
     if (!film.frames) throw new Error('the cut is empty');
     if (film.problems.length) throw new Error(film.problems.map(p => `${p.ref}: ${p.message}`).join('\n'));
@@ -89,11 +93,21 @@ export async function renderDocument({ doc, dir, ffmpeg, out, layers, onProgress
     fs.mkdirSync(path.dirname(out), { recursive: true });
     const stage = fs.mkdtempSync(path.join(path.dirname(out), '.cosight-export-'));
     try {
-        const result = await renderCut({ cfg: { dir }, doc, film, ffmpeg, footage, words: new Map(), layers: prepared, onProgress },
+        const result = await renderCut({ cfg: { dir }, doc, film, ffmpeg, footage, words: cutWords(doc, transcripts), layers: prepared, onProgress },
             { profile: resolveProfile({ _: [], profile: 'final' }), out: path.join(stage, 'movie.mp4') });
         fs.linkSync(result.file, out);
+        let srt: string | null = null;
+        if (result.srt) {
+            const sidecar = out.replace(/\.mp4$/, '.srt');
+            try {
+                fs.linkSync(result.srt, sidecar);
+                srt = sidecar;
+            } catch (err) {
+                if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+            }
+        }
         onProgress?.(100);
-        return { ...result, file: out };
+        return { ...result, file: out, srt };
     } finally {
         fs.rmSync(stage, { recursive: true, force: true });
     }

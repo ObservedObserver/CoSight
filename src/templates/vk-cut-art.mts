@@ -24,6 +24,19 @@ export function textLayout(c: PlacedClip, width: number, height: number, caption
     };
 }
 
+const escape = (s: unknown) => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+export function textHtml(c: PlacedClip, W: number, H: number, captions: boolean) {
+    const { place, top, side, bottom, percent, color, shadows, title, sub } = textLayout(c, W, H, captions);
+    const box = place === 'center' ? 'align-items:center;justify-content:center;text-align:center' : place === 'top' ? 'align-items:flex-start;justify-content:flex-start' : 'align-items:flex-end;justify-content:flex-start';
+    const shadow = shadows.map(s => `0 ${s.y ? s.y + 'px' : '0'} ${s.blur}px ${s.color}`).join(',');
+    return `<div style="position:absolute;inset:0;display:flex;${box};padding:${top}px ${side}px ${bottom}px"><div style="max-width:${percent}%;color:${escape(color)};text-shadow:${shadow}">
+<div style="font:${title.weight} ${title.size}px/${title.leading} ${TEXT_FONT};letter-spacing:${title.spacing};white-space:pre-wrap">${escape(title.text)}</div>${sub.text ? `<div style="font:${sub.weight} ${sub.size}px/${sub.leading} ${TEXT_FONT};margin-top:${sub.gap}px;opacity:${sub.opacity};white-space:pre-wrap">${escape(sub.text)}</div>` : ''}</div></div>`;
+}
+export function captionHtml(text: string, size: number, W: number, H: number, top: boolean) {
+    const u = Math.min(W, H) / 1080;
+    return `<div style="position:absolute;left:0;right:0;${top ? 'top' : 'bottom'}:${58 * u}px;text-align:center"><span style="display:inline-block;max-width:84%;font:500 ${size * u}px/1.35 ${TEXT_FONT};color:#fff;background:rgba(8,9,10,.72);border-radius:${8 * u}px;padding:${6 * u}px ${18 * u}px;white-space:pre-wrap">${escape(text)}</span></div>`;
+}
+
 export function paintStill(ctx: CanvasRenderingContext2D, image: HTMLImageElement) {
     const { width, height } = ctx.canvas, w = image.naturalWidth, h = image.naturalHeight;
     const scale = Math.max(width / w, height / h);

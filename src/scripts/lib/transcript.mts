@@ -7,14 +7,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CutDoc, CutMedia, PlacedClip } from '../../types/cut.js';
-import { fixed, join, parseSubtitleCues, retime, sentences, smooth, subtitleWords, tidy, tokens, whole, type Transcript, type Word } from '../../templates/vk-transcript.mjs';
+import type { CutDoc, CutMedia } from '../../types/cut.js';
+import { fitsTranscript, fixed, join, parseSubtitleCues, retime, sentences, smooth, subtitleWords, tidy, tokens, whole, type Transcript, type Word } from '../../templates/vk-transcript.mjs';
 import { CutError } from '../../templates/vk-cut.mjs';
 import { exec, readJson, run, shown, tc } from './core.mjs';
 import { KIT_DIR } from './env.mjs';
 import { FRAME_BYTES, RATE } from './footage.mjs';
 
-export { differences, fixed, join, retime, sentences, tidy, tokens, whole, type Transcript, type Word } from '../../templates/vk-transcript.mjs';
+export { differences, wordsOf, fixed, join, retime, sentences, tidy, tokens, whole, type Transcript, type Word } from '../../templates/vk-transcript.mjs';
 
 /* ---------------------------------------------------------------- getting one */
 
@@ -64,14 +64,13 @@ function current(file: string): Transcript | null {
     try { return JSON.parse(text); } catch (e) { throw new CutError('transcript', `${shown(file)} is not valid JSON: ${(e as Error).message}. Correct it, or move it away to have the footage transcribed again`); }
 }
 const olderDir = (root: string) => path.join(root, 'transcripts', 'older');
-const fits = (t: Transcript | null, m: CutMedia) => !!t && Array.isArray(t.words) && !(t.mark && m.mark && t.mark !== m.mark) && (t.track ?? 1) === (m.track ?? 1) && !(t.asked && t.asked !== (m.lang ?? 'en-US'));
 /** The transcript of a source as it is now. One set aside earlier fits again after a relink or a language is undone. */
 export function readTranscript(root: string, id: string, m: CutMedia): Transcript | null {
     const now = current(transcriptFile(root, id));
-    if (fits(now, m)) return now;
+    if (fitsTranscript(now, m)) return now;
     let names: string[] = [];
     try { names = fs.readdirSync(olderDir(root)).filter(n => n.startsWith(`${id}.`) && /^\d+\.json$/.test(n.slice(id.length + 1))).sort().reverse(); } catch {}
-    for (const n of names) { const t = readJson<Transcript>(path.join(olderDir(root), n)); if (fits(t, m)) return t; }
+    for (const n of names) { const t = readJson<Transcript>(path.join(olderDir(root), n)); if (fitsTranscript(t, m)) return t; }
     return null;
 }
 /** Saves a transcript. One that is replaced is kept, because somebody may have corrected it by hand. Returns where. */
@@ -153,17 +152,6 @@ export function snap({ words, levels }: { words: Word[]; levels: Int8Array }, i:
     return { frame: best, db: levels.length ? level(best) : null };
 }
 
-/**
- * The words heard while a placed clip plays, with their film frames. A word belongs where its middle is. Sound that
- * leads or trails its picture counts as far as it is really heard.
- */
-export function wordsOf(words: Word[], c: PlacedClip, fps: number) {
-    const speed = c.speed ?? 1, [from, to] = c.heard, at = (t: number) => c.start + (t * fps - c.in!) / speed;
-    return words.flatMap((w, index) => {
-        const mid = at((w.a + w.b) / 2);
-        return mid < from || mid >= to ? [] : [{ ...w, index, start: Math.max(from, at(w.a)), end: Math.min(to, at(w.b)) }];
-    });
-}
 export const quietFloor = (levels: Int8Array) => { const s = Int8Array.from(levels).sort(); return s[Math.floor(s.length * 0.15)] ?? -100; };
 export const audioInput = (pcm: string) => ['-f', 's16le', '-ar', String(RATE), '-ac', String(FRAME_BYTES / 2), '-i', pcm];
 export const langOf = (doc: CutDoc, id: string) => doc.media[id].lang ?? 'en-US';

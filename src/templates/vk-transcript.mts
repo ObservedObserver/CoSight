@@ -1,4 +1,7 @@
 /** Transcript operations shared by the footage CLI and desktop editor. No file, audio device or DOM access. */
+import type { CutDoc, CutMedia, PlacedClip, ResolvedCut } from '../types/cut.js';
+import { resolveCut } from './vk-cut.mjs';
+
 /** a, b: seconds in the source file. */
 export interface Word { a: number; b: number; text: string; conf?: number | null }
 /** Start and end in source seconds, before estimating individual word times. */
@@ -285,4 +288,64 @@ export function captionLines<T extends { text: string; start: number; end: numbe
 export function srtTime(ms: number) {
     const p = (n: number, w = 2) => String(n).padStart(w, '0');
     return `${p(Math.floor(ms / 3.6e6))}:${p(Math.floor(ms / 6e4) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
+}
+
+/* ---------------------------------------------------------------- captions */
+
+/* The current transcript and any older candidates must match the recording and the requested language. */
+export function fitsTranscript(t: Transcript | null, m: CutMedia): t is Transcript {
+    return !!t && Array.isArray(t.words) && !(t.mark && m.mark && t.mark !== m.mark)
+        && (t.track ?? 1) === (m.track ?? 1) && !(t.asked && t.asked !== (m.lang ?? 'en-US'));
+}
+
+/** A host supplies the same raw source transcripts as transcripts/<media id>.json in a footage project. */
+export function cutWords(doc: CutDoc, transcripts: Record<string, Transcript>): Map<string, Word[]> {
+    const words = new Map<string, Word[]>();
+    for (const [id, media] of Object.entries(doc.media)) {
+        const t = Object.hasOwn(transcripts, id) ? transcripts[id] : null;
+        if (fitsTranscript(t, media)) words.set(id, fixed(t.words, media.fix));
+    }
+    return words;
+}
+
+/**
+ * The words heard while a placed clip plays, with their film frames. A word belongs where its middle is. Sound that
+ * leads or trails its picture counts as far as it is really heard.
+ */
+export function wordsOf(words: Word[], c: PlacedClip, fps: number) {
+    const speed = c.speed ?? 1, [from, to] = c.heard, at = (t: number) => c.start + (t * fps - c.in!) / speed;
+    return words.flatMap((w, index) => {
+        const mid = at((w.a + w.b) / 2);
+        return mid < from || mid >= to ? [] : [{ ...w, index, start: Math.max(from, at(w.a)), end: Math.min(to, at(w.b)) }];
+    });
+}
+
+type CaptionContext = { doc: CutDoc; film: ResolvedCut; words: Map<string, Word[]> };
+/** Start inclusive and end exclusive in film frames. */
+export interface Caption { start: number; end: number; text: string }
+/** Every clip whose words are heard: the main track, and narration laid over it. What plays under the voice is not. */
+export const speaking = ({ doc, film, words }: CaptionContext) => film.clips.filter(c => c.media && words.has(c.media) && doc.media[c.media] && (c.kind === 'cover' ? c.mute === false : !c.mute && !c.loop && !c.duck));
+export function captionsOf(ctx: CaptionContext): Caption[] {
+    // two voices are never mixed into one line: the main track is one stream, each narration is another
+    const all = speaking(ctx), main = all.filter(c => c.kind === 'main'), streams = [main, ...all.filter(c => c.kind !== 'main').map(c => [c])];
+    const out = streams.flatMap(clips => linesOf(ctx, clips)).sort((a, b) => a.start - b.start || a.end - b.end);
+    return out.map((c, i) => ({ ...c, end: Math.max(c.start + 1, Math.min(c.end, out[i + 1]?.start ?? Infinity)) }));
+}
+function linesOf({ doc, film, words }: CaptionContext, clips: PlacedClip[]): Caption[] {
+    const said = clips.flatMap(c => wordsOf(words.get(c.media!)!, c, doc.fps).map(w => ({ ...w, heardUntil: c.heard[1] }))).sort((a, b) => a.start - b.start);
+    const lines = captionLines(said, doc.fps);
+    return lines.map((line, i) => {
+        const last = line.last, start = Math.round(line.start);
+        const end = Math.round(Math.min(Math.max(last.end + 0.25 * doc.fps, start + 0.8 * doc.fps), last.heardUntil, lines[i + 1]?.start ?? film.frames));
+        return { start, end: Math.max(start + 1, end), text: line.text };
+    });
+}
+export function srt(captions: Caption[], fps: number) {
+    const t = (f: number) => srtTime(Math.round(f / fps * 1000));
+    return captions.map((c, i) => `${i + 1}\n${t(c.start)} --> ${t(c.end)}\n${c.text}\n`).join('\n');
+}
+
+/** Resolve captions on the film clock. Burn-in visibility does not affect subtitle export. */
+export function cutCaptions(doc: CutDoc, transcripts: Record<string, Transcript>): Caption[] {
+    return captionsOf({ doc, film: resolveCut(doc), words: cutWords(doc, transcripts) });
 }

@@ -14,12 +14,13 @@ export type { CutRender } from '../cut-render.mjs';
 import type { CutDoc, PlacedClip, ResolvedCut } from '../../types/cut.js';
 import type { EncoderProfile, ProjectConfig } from '../../types/project.js';
 import { pictureFit, sourceFrame } from '../../templates/vk-cut.mjs';
-import { TEXT_FONT as FONT, textFade, textLayout } from '../../templates/vk-cut-art.mjs';
+import { captionHtml, textFade, textHtml } from '../../templates/vk-cut-art.mjs';
 import { audioCodec, capture, encoderArgs, launch, openPage, patiently, pool, resourceFiles, run, sha, sourceHash, step, usableProfile, writeJsonAtomic, readJson } from './core.mjs';
 import { EARLY, Footage, FRAME_BYTES, loudnessOf, pictureAt, RATE, seekTo } from './footage.mjs';
 import { renderGuard } from './resources.mjs';
-import { captionLines, srtTime } from '../../templates/vk-transcript.mjs';
-import { audioInput, quietFloor, wordsOf, type Word } from './transcript.mjs';
+import { captionsOf, srt, wordsOf, type Word } from '../../templates/vk-transcript.mjs';
+export { captionsOf, speaking, srt, type Caption } from '../../templates/vk-transcript.mjs';
+import { audioInput, quietFloor } from './transcript.mjs';
 import { servePrivately } from './tree-server.mjs';
 
 /** Raise when the same input would come out different. */
@@ -67,45 +68,8 @@ function sweep(dir: string, most: number, since: number) {
     for (const { f, size, at } of all) { total += size; if (at < since && (total > most || Date.now() - at > 7 * 864e5)) fs.rmSync(f, { force: true }); }
 }
 
-/* ---------------------------------------------------------------- captions */
-
-export interface Caption { start: number; end: number; text: string }
-/** Every clip whose words are heard: the main track, and narration laid over it. What plays under the voice is not. */
-export const speaking = ({ doc, film, words }: Pick<CutContext, 'doc' | 'film' | 'words'>) => film.clips.filter(c => c.media && words.has(c.media) && doc.media[c.media] && (c.kind === 'cover' ? c.mute === false : !c.mute && !c.loop && !c.duck));
-export function captionsOf(ctx: Pick<CutContext, 'doc' | 'film' | 'words'>): Caption[] {
-    // two voices are never mixed into one line: the main track is one stream, each narration is another
-    const all = speaking(ctx), main = all.filter(c => c.kind === 'main'), streams = [main, ...all.filter(c => c.kind !== 'main').map(c => [c])];
-    const out = streams.flatMap(clips => linesOf(ctx, clips)).sort((a, b) => a.start - b.start || a.end - b.end);
-    return out.map((c, i) => ({ ...c, end: Math.max(c.start + 1, Math.min(c.end, out[i + 1]?.start ?? Infinity)) }));
-}
-function linesOf({ doc, film, words }: Pick<CutContext, 'doc' | 'film' | 'words'>, clips: PlacedClip[]): Caption[] {
-    const said = clips.flatMap(c => wordsOf(words.get(c.media!)!, c, doc.fps).map(w => ({ ...w, heardUntil: c.heard[1] }))).sort((a, b) => a.start - b.start);
-    const lines = captionLines(said, doc.fps);
-    return lines.map((line, i) => {
-        const last = line.last, start = Math.round(line.start);
-        const end = Math.round(Math.min(Math.max(last.end + 0.25 * doc.fps, start + 0.8 * doc.fps), last.heardUntil, lines[i + 1]?.start ?? film.frames));
-        return { start, end: Math.max(start + 1, end), text: line.text };
-    });
-}
-export function srt(captions: Caption[], fps: number) {
-    const t = (f: number) => srtTime(Math.round(f / fps * 1000));
-    return captions.map((c, i) => `${i + 1}\n${t(c.start)} --> ${t(c.end)}\n${c.text}\n`).join('\n');
-}
-
 /* ---------------------------------------------------------------- what the browser draws */
 
-const escape = (s: unknown) => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
-function textHtml(c: PlacedClip, W: number, H: number, captions: boolean) {
-    const { place, top, side, bottom, percent, color, shadows, title, sub } = textLayout(c, W, H, captions);
-    const box = place === 'center' ? 'align-items:center;justify-content:center;text-align:center' : place === 'top' ? 'align-items:flex-start;justify-content:flex-start' : 'align-items:flex-end;justify-content:flex-start';
-    const shadow = shadows.map(s => `0 ${s.y ? s.y + 'px' : '0'} ${s.blur}px ${s.color}`).join(',');
-    return `<div style="position:absolute;inset:0;display:flex;${box};padding:${top}px ${side}px ${bottom}px"><div style="max-width:${percent}%;color:${escape(color)};text-shadow:${shadow}">
-<div style="font:${title.weight} ${title.size}px/${title.leading} ${FONT};letter-spacing:${title.spacing};white-space:pre-wrap">${escape(title.text)}</div>${sub.text ? `<div style="font:${sub.weight} ${sub.size}px/${sub.leading} ${FONT};margin-top:${sub.gap}px;opacity:${sub.opacity};white-space:pre-wrap">${escape(sub.text)}</div>` : ''}</div></div>`;
-}
-function captionHtml(text: string, size: number, W: number, H: number, top: boolean) {
-    const u = Math.min(W, H) / 1080;
-    return `<div style="position:absolute;left:0;right:0;${top ? 'top' : 'bottom'}:${58 * u}px;text-align:center"><span style="display:inline-block;max-width:84%;font:500 ${size * u}px/1.35 ${FONT};color:#fff;background:rgba(8,9,10,.72);border-radius:${8 * u}px;padding:${6 * u}px ${18 * u}px;white-space:pre-wrap">${escape(text)}</span></div>`;
-}
 interface Layer extends RenderLayer { order: number; fade: number; key: string }
 
 /** Files the page of this project was seen to load, wherever they are: a change in any of them can change a graphic. */

@@ -119,6 +119,14 @@ and rejects partial imports. The CLI uses its permissive `'cli'` mode. Both skip
 WebVTT notes and style blocks. Use `import.meta.resolve('cosight/transcribe.swift')`
 to locate the macOS recognizer source. The host handles compilation and audio input.
 
+For automatic captions, read the original `transcripts/<id>.json` files into
+a `Record<string, Transcript>` keyed by media ID. Use `fitsTranscript(t, media)`
+to check the recording, sound track and requested language when choosing
+between saved versions. `cutCaptions(doc, transcripts)` applies the film's
+corrections and follows the words through cuts, speed changes and voiceovers.
+Each line has `text` and two film frames, `start` (inclusive) and `end`
+(exclusive). Call `srt(lines, doc.fps)` for SubRip text.
+
 Use `resolveCut(doc)` for the playhead, track lanes and the export range. Its
 positions are film frames. `sourceFrame` maps a film frame to the corresponding
 frame of a placed clip. `pictureFit` shares the compositor's crop, zoom and
@@ -144,9 +152,13 @@ Give each concurrent job its own working directory. Media paths are absolute
 or relative to that directory. Before copying large media, call
 `const check = prepareRender(privateWorkDir)` from `cosight/cut-render` and
 call `check()` between writes to apply the CLI's disk and memory limits.
-The output must be a new MP4 on a filesystem
-that supports hard links. A neighboring SRT is untouched. Check
-`result.damaged` before delivering an export.
+The output must be a new MP4 on a filesystem that supports hard links.
+Check `result.damaged` before delivering an export.
+
+Pass the same `transcripts` to `renderDocument` to use word times in the mix
+and write an SRT beside the movie, even with captions turned off.
+`result.srt` gives its path. It is `null` if there are no lines or an SRT
+already exists. The existing file is left alone.
 
 This API skips the project page. Supply **all** graphics, text and burned
 captions as layers. Each has an absolute `file`, a `start` frame (inclusive),
@@ -154,8 +166,12 @@ an `end` frame (exclusive), and booleans `still` and `card`. Use a full-frame
 PNG for a still or a transparent movie at the film rate for an animation.
 Cards sit below covers, other graphics above. Within each group, later
 layers draw over earlier ones. Optional `fade` is the number of frames of
-opacity fade at each end. Use the CLI to run project-specific React code or
-generate captions from plugin transcripts.
+opacity fade at each end. To draw the same titles and captions as the CLI,
+use `textHtml(clip, width, height, reserveBottom)` and
+`captionHtml(text, size, width, height, top)` from `cosight/cut-art`.
+Set `reserveBottom` when burning captions at the bottom of the picture.
+For custom React graphics, draw the project's components in the host or
+use `vk cut render` to run the project page.
 
 ### Open a Desktop project
 

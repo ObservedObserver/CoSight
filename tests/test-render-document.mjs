@@ -71,6 +71,34 @@ test('a prepared card, cover, transparent movie and original sound land on the r
     assert.equal(changed.made, 1, 'only the first piece needs the replaced card');
 });
 
+test('raw transcripts produce a corrected SRT and leave the host in charge of burn-in', async t => {
+    const dir = temp(t), video = path.join(dir, 'source.mp4'), out = path.join(dir, 'film.mp4');
+    ff('-f', 'lavfi', '-i', 'color=blue:s=320x180:r=24:d=1', '-f', 'lavfi', '-i', 'sine=frequency=440:r=48000:d=1',
+        '-c:v', 'libx264', '-c:a', 'aac', video);
+    const doc = newCut(24, 320, 180);
+    doc.media.v = { file: video, kind: 'video', frames: 24, fix: { mistake: 'correct' } };
+    doc.tracks[0].clips.push({ id: 'take', media: 'v', in: 0, out: 24 });
+    const transcripts = { v: { engine: 'user', lang: 'en', words: [{ a: 0.25, b: 0.5, text: 'mistake.' }] } };
+    const options = { doc, dir, ffmpeg, out, layers: [], transcripts };
+    const result = await renderDocument(options);
+    assert.equal(result.srt, path.join(dir, 'film.srt'));
+    assert.equal(fs.readFileSync(result.srt, 'utf8'), '1\n00:00:00,250 --> 00:00:01,000\nCorrect.\n');
+    const blue = ff('-ss', '0.5', '-i', out, '-frames:v', '1', '-vf', 'format=gray', '-f', 'rawvideo', '-');
+    assert.equal(blue.length, 320 * 180);
+    assert.ok(blue.every(pixel => pixel < 80), 'no extra caption should be painted over the blue frame');
+
+    const mine = path.join(dir, 'mine.srt');
+    fs.writeFileSync(mine, 'keep my edits');
+    const again = await renderDocument({ ...options, out: path.join(dir, 'mine.mp4') });
+    assert.equal(again.srt, null);
+    assert.equal(fs.readFileSync(mine, 'utf8'), 'keep my edits');
+    const stale = await renderDocument({ ...options, out: path.join(dir, 'stale.mp4'), transcripts: { v: { ...transcripts.v, track: 2 } } });
+    assert.notEqual(stale.cut, result.cut);
+    assert.equal(stale.srt, null);
+    assert.ok(!fs.existsSync(path.join(dir, 'stale.srt')));
+    assert.ok(!fs.readdirSync(dir).some(name => name.startsWith('.cosight-export-')));
+});
+
 test('explicit empty layers skip browser drawing and bad layer times fail before publication', async t => {
     const dir = temp(t), out = path.join(dir, 'blank.mp4'), doc = newCut(24, 320, 180);
     doc.tracks[0].clips.push({ id: 'gap', graphic: 'Gap', frames: 12 });
