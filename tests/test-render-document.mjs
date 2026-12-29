@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { newCut } from 'cosight/cut';
-import { decodeSourceAudio, renderDocument } from 'cosight/cut-render';
+import { decodeSourceAudio, prepareRender, renderDocument } from 'cosight/cut-render';
 import { ffmpegPath } from '../scripts/lib/core.mjs';
 
 const ffmpeg = ffmpegPath(process.cwd());
@@ -16,6 +16,12 @@ const temp = t => {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     return dir;
 };
+
+test('hosts can check space for the whole snapshot before staging media', t => {
+    const dir = temp(t);
+    assert.throws(() => prepareRender(dir, -1), /invalid staging size/);
+    assert.throws(() => prepareRender(dir, Number.MAX_SAFE_INTEGER), /low disk/);
+});
 
 test('preview reads the exact source PCM used by export, including silent and late tracks', async t => {
     const dir = temp(t), file = path.join(dir, 'dual.mkv');

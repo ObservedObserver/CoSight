@@ -170,8 +170,9 @@ const result = await renderDocument({
 
 Give each concurrent job its own working directory. Media paths are absolute
 or relative to that directory. Before copying large media, call
-`const check = prepareRender(privateWorkDir)` from `cosight/cut-render` and
-call `check()` between writes to apply the CLI's disk and memory limits.
+`const check = prepareRender(privateWorkDir, stagingBytes)` from `cosight/cut-render`.
+The optional byte count includes the planned copy in the initial disk check.
+Call `check()` between writes to apply the CLI's disk and memory limits.
 The output must be a new MP4 on a filesystem that supports hard links.
 Check `result.damaged` before delivering an export.
 

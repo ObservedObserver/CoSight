@@ -11,9 +11,10 @@ import { Footage, RATE } from './lib/footage.mjs';
 import { renderGuard } from './lib/resources.mjs';
 
 /** Check the CLI's disk and memory limits before a host starts staging large inputs. */
-export function prepareRender(dir: string): () => void {
+export function prepareRender(dir: string, stagingBytes = 0): () => void {
+    if (!Number.isSafeInteger(stagingBytes) || stagingBytes < 0) throw new Error('invalid staging size');
     const guard = renderGuard(dir, dir);
-    guard.check();
+    guard.check(true, stagingBytes);
     return () => guard.check();
 }
 
