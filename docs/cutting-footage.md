@@ -113,6 +113,15 @@ back to the first so the original clip ID keeps pointing to the earlier material
 edit, and the changes. A failed operation leaves the input intact. Hosts should
 keep the original until approval and check that it is still the reviewed revision.
 
+Use `cutImpact(result, edits)` from `cosight/cut` for the CLI's proposal checks.
+`loose` lists newly broken timing or attachments, including individual named cues.
+`moved` lists untouched attached clips that would start over different footage.
+Keep these warnings separate from the full list of problems in `result.after`.
+
+When a media entry has a `mark`, compare it with `await recordingMark(blob)` from
+`cosight/cut` before reusing a cached recording. This reads up to 1 MiB of samples
+from the bytes you will play. A file path alone cannot identify a recording.
+
 `cosight/transcript` shares word alignment, corrections, caption line breaks
 and subtitle parsing. `parseSubtitleCues(text)` preserves cue boundaries in seconds
 and rejects partial imports. The CLI uses its permissive `'cli'` mode. Both skip

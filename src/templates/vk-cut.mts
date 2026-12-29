@@ -5,6 +5,26 @@
 import type { ClipMoment, CutChange, CutClip, CutDoc, CutOp, CutOutcome, CutProblem, CutTrack, Moment, OrderChange, PlacedClip, ResolvedCut, SourceMoment, TrackKind } from '../types/cut.js';
 export type * from '../types/cut.js';
 
+/** The sampling rule for film.json media marks. Keep even repeated windows for old projects. */
+export function recordingSamples(size: number) {
+    const length = Math.min(size, 1 << 16);
+    return { length, offsets: Array.from({ length: 16 }, (_, i) => Math.floor((size - length) * i / 15)) };
+}
+export function formatRecordingMark(size: number, digest: Uint8Array): string {
+    return size + '-' + Array.from(digest.subarray(0, 6), n => n.toString(16).padStart(2, '0')).join('');
+}
+/** Check the bytes of the actual File or stored Blob, even if its original path now points elsewhere. */
+export async function recordingMark(file: Blob): Promise<string> {
+    const { length, offsets } = recordingSamples(file.size), data = new Uint8Array(length * offsets.length);
+    const reads = new Map<number, Promise<ArrayBuffer>>();
+    await Promise.all(offsets.map(async (offset, i) => {
+        const read = reads.get(offset) ?? file.slice(offset, offset + length).arrayBuffer();
+        reads.set(offset, read);
+        data.set(new Uint8Array(await read), i * length);
+    }));
+    return formatRecordingMark(file.size, new Uint8Array(await crypto.subtle.digest('SHA-256', data)));
+}
+
 export class CutError extends Error {
     code: string;
     data?: unknown;
@@ -224,9 +244,9 @@ export function resolveCut(doc: CutDoc): ResolvedCut {
         c.beats = {};
         for (const [name, m] of Object.entries(c.cues)) {
             const f = find(m, false);
-            if (f === null) { problems.push({ ref: c.ref, code: 'cue-lost', message: `the words of its cue "${name}" are gone` }); continue; }
+            if (f === null) { problems.push({ ref: c.ref, code: 'cue-lost', cue: name, message: `the words of its cue "${name}" are gone` }); continue; }
             c.beats[name] = f - c.start;
-            if (f < c.start || f >= c.end) problems.push({ ref: c.ref, code: 'cue-outside', message: `its cue "${name}" comes ${f < c.start ? `${((c.start - f) / doc.fps).toFixed(1)} s before it appears` : `${((f - c.end) / doc.fps).toFixed(1)} s after it is gone`}` });
+            if (f < c.start || f >= c.end) problems.push({ ref: c.ref, code: 'cue-outside', cue: name, message: `its cue "${name}" comes ${f < c.start ? `${((c.start - f) / doc.fps).toFixed(1)} s before it appears` : `${((f - c.end) / doc.fps).toFixed(1)} s after it is gone`}` });
         }
     }
     return { frames, clips, problems };
@@ -421,6 +441,20 @@ export function changesOf(a: CutDoc, b: CutDoc): { changes: CutChange[]; order: 
     return { changes, order: orders };
 }
 export const valuesAt = (doc: CutDoc, paths: string[]): Record<string, unknown> => { const f = flat(doc); return Object.fromEntries(paths.map(p => [p, f.get(p) ?? null])); };
+
+/** Review a proposed edit before saving. Existing problems are not caused by this edit. */
+export function cutImpact({ doc, before, after, changes }: Pick<CutOutcome, 'doc' | 'before' | 'after' | 'changes'>, ops: CutOp[] = []) {
+    const key = (p: CutProblem) => p.ref + '#' + p.code + '#' + (p.cue ?? '');
+    const had = new Set(before.problems.map(key)), loose = after.problems.filter(p => !had.has(key(p)));
+    const touched = new Set(changes.map(c => c.path.split('#')[0]).filter(p => !p.startsWith('track:')));
+    for (const o of ops) if (o.op === 'move') touched.add(fullRef(doc, o.clip));
+    // what hangs on the film without being part of the edit: say so when it now sits on something else
+    const moved = after.clips.filter(c => {
+        const was = before.clips.find(b => b.ref === c.ref);
+        return was && c.kind !== 'main' && !touched.has(c.ref) && typeof c.at !== 'number' && !loose.some(p => p.ref === c.ref) && under(before, was) !== under(after, c);
+    }).map(c => c.ref);
+    return { loose, touched, moved };
+}
 
 const outcome = (doc: CutDoc, next: CutDoc): CutOutcome => ({ doc: next, ...changesOf(doc, next), before: resolveCut(doc), after: resolveCut(next) });
 /** Apply one edit or a list, all or nothing. Never changes `doc`. */

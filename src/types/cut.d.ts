@@ -87,7 +87,7 @@ export interface PlacedClip extends CutClip { ref: string; track: string; kind: 
     /** Frames that do not fit before the film ends. */
     over?: number;
 }
-export type CutProblem = { ref: string; code: 'detached' | 'late-start' | 'cut-short' | 'past-end' | 'cue-lost' | 'cue-outside' | 'lead-lost'; message: string };
+export type CutProblem = { ref: string; cue?: string; code: 'detached' | 'late-start' | 'cut-short' | 'past-end' | 'cue-lost' | 'cue-outside' | 'lead-lost'; message: string };
 export interface ResolvedCut { frames: number; clips: PlacedClip[]; problems: CutProblem[] }
 
 export type CutOp =

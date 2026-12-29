@@ -3,13 +3,14 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { promisify } from 'node:util';
 import { deps } from '../scripts/lib/core.mjs';
 import { Footage, pictureAt } from '../scripts/lib/footage.mjs';
-import { resolveCut, sourceFrame } from '../templates/vk-cut.mjs';
+import { recordingMark, resolveCut, sourceFrame } from '../templates/vk-cut.mjs';
 
 const kit = path.dirname(import.meta.dirname), { ffmpeg } = deps(path.join(kit, 'tests/fixture'));
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vk-footage-')));
@@ -34,6 +35,23 @@ async function project(name, from, fps = 30) {
 const talk = path.join(tmp, 'Talk.mp4');
 ff(...pic(6), ...tone(300, 6), '-vf', bars('n'), ...x264, '-g', 30, '-c:a', 'aac', talk);
 fs.writeFileSync(path.join(tmp, 'words.json'), words(10));
+
+test('browser snapshots and on-disk footage use the original film.json mark', async () => {
+    const file = path.join(tmp, 'sample.bin');
+    for (const size of [0, 72, 65536, 65537, 2100097]) {
+        const bytes = Buffer.alloc(size);
+        for (let i = 0; i < size; i++) bytes[i] = i % 251;
+        fs.writeFileSync(file, bytes);
+        const h = createHash('sha256');
+        for (let i = 0; i < 16; i++) {
+            const at = Math.floor(Math.max(0, size - 65536) * i / 15);
+            h.update(bytes.subarray(at, at + 65536));
+        }
+        const mark = size + '-' + h.digest('hex').slice(0, 12);
+        assert.equal(new Footage(tmp, file, ffmpeg).mark(), mark);
+        assert.equal(await recordingMark(new Blob([bytes])), mark);
+    }
+});
 
 const FILES = {
     'camera.mts': ['-g', 15, '-bf', 2, '-c:a', 'ac3', '-f', 'mpegts'],

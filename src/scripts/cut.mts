@@ -39,7 +39,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CutClip, CutDoc, CutMedia, CutOp, Moment, PlacedClip } from '../types/cut.js';
 import type { CliArgs } from '../types/project.js';
-import { applyOps, CutError, format, freeId, fullRef, isSource, newCut, resolveCut, under, validate } from '../templates/vk-cut.mjs';
+import { applyOps, CutError, cutImpact, format, freeId, fullRef, isSource, newCut, resolveCut, validate } from '../templates/vk-cut.mjs';
 import { CUT_ART } from '../templates/vk-cut-art.mjs';
 import { BOOL, deps, fmtMB, launch, loadConfig, parseTime, readJson, renderLock, resolveProfile, run, shown, tc, writeJsonAtomic } from './lib/core.mjs';
 import { createCut, edit, hasCut, readCut, receipts, restoreCut, type EditResult } from './lib/cut-store.mjs';
@@ -143,14 +143,8 @@ async function commit(args: CliArgs, ops: CutOp[], note: string[] = [], undo?: s
     let expect;
     if (args.expect !== undefined) { try { expect = JSON.parse(String(args.expect)); } catch { throw new Error('--expect must be JSON, like \'{"main/a#out":120}\''); } }
     const r: EditResult = await edit(cfg.dir, { ...(undo ? { undo } : { ops }), plan, expect, by: who(args) });
-    const { doc, before, after } = r, t = (f: number) => tc(f / doc.fps), had = new Set(before.problems.map(p => p.ref + p.code));
-    const loose = after.problems.filter(p => !had.has(p.ref + p.code)), touched = new Set(r.changes.map(c => c.path.split('#')[0]).filter(p => !p.startsWith('track:')));
-    for (const o of ops) if (o.op === 'move') touched.add(fullRef(doc, o.clip));
-    // what hangs on the film without being part of the edit: say so when it now sits on something else
-    const moved = after.clips.filter(c => {
-        const was = before.clips.find(b => b.ref === c.ref);
-        return was && c.kind !== 'main' && !touched.has(c.ref) && typeof c.at !== 'number' && !loose.some(p => p.ref === c.ref) && under(before, was) !== under(after, c);
-    }).map(c => c.ref);
+    const { doc, before, after } = r, t = (f: number) => tc(f / doc.fps);
+    const { loose, touched, moved } = cutImpact(r, ops);
     // the edit is saved by now: whatever goes wrong while looking it over must not make it seem to have failed
     let findings: Finding[] = [];
     try {

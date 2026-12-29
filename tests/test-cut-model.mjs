@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { applyOps, format, newCut, resolveCut, revert, validate } from '../templates/vk-cut.mjs';
+import { applyOps, cutImpact, format, newCut, resolveCut, revert, validate } from '../templates/vk-cut.mjs';
 import { createCut, edit, readCut, receipts, restoreCut } from '../scripts/lib/cut-store.mjs';
 import { captionsOf } from '../scripts/lib/cut-render.mjs';
 import { differences, fixed, join, locate, parseTranscript, retime, sentences, snap, tidy, whole } from '../scripts/lib/transcript.mjs';
@@ -35,6 +35,17 @@ test('taking something out earlier leaves every picture on the same words', () =
     assert.deepEqual([at(cut, 'main/b'), at(cut, 'main/b-2'), at(cut, 'cover/desk')], [[100, 110], [110, 240], [120, 180]]);
     const moved = run(base(), { op: 'move', clip: 'main/c', before: 'main/a' });
     assert.deepEqual([at(moved, 'graphics/note'), at(moved, 'cover/desk')], [[10, 40], [190, 250]]);
+});
+
+test('review distinguishes new problems from existing ones and flags a change under an untouched clip', () => {
+    const d = base();
+    d.tracks[2].clips.push({ id: 'arrow', graphic: 'Arrow', at: { clip: 'main/a', edge: 'start' }, frames: 20,
+        cues: { old: { media: 'talk', src: 70 }, hit: { media: 'talk', src: 101 } } });
+    const impact = cutImpact(applyOps(d, [{ op: 'slip', clip: 'a', by: 5 }, { op: 'remove', clip: 'b' }]));
+    assert.deepEqual(impact.loose.map(p => [p.ref, p.code, p.cue]), [['cover/desk', 'detached', undefined], ['graphics/arrow', 'cue-lost', 'hit']]);
+    assert.deepEqual(impact.moved, []);
+    assert.deepEqual(cutImpact(applyOps(d, { op: 'slip', clip: 'a', by: -1 })).moved, ['graphics/arrow']);
+    assert.deepEqual(cutImpact(applyOps(d, { op: 'remove', clip: 'a' })).loose.map(p => p.ref), ['graphics/arrow']);
 });
 
 test('a clip whose words are gone is reported, never shown somewhere else', () => {
