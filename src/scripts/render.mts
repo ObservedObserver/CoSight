@@ -200,8 +200,15 @@ export default async function render(args: CliArgs, makeGuard = renderGuard) {
                 dirty = all.filter((i) => segs[i].srcHash === null || hit.includes(i));
             }
         } else {
-            // unchanged sources, or changed ones that none of the code this segment ran can see
-            dirty = all.filter((i) => segs[i].srcHash === null || (segs[i].srcHash !== srcHash && !depsValid(segs[i].deps, world)));
+            // Vite can serve the previous transform just after a file is saved.
+            // Once it catches up the disk hash may be unchanged, so check the
+            // code the page actually loaded whenever both probes tracked it.
+            dirty = all.filter((i) => {
+                const segment = segs[i];
+                if (segment.srcHash === null) return true;
+                if (world && segment.deps) return !depsValid(segment.deps, world);
+                return segment.srcHash !== srcHash;
+            });
             for (const i of all) if (!dirty.includes(i)) segs[i].srcHash = srcHash;
             if (sameTimeline && man.srcHash !== srcHash) note = explain(man.world, world) || (world ? '' : 'sources changed and cannot be followed function by function here, so all segments re-render');
         }
