@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { newCut } from 'cosight/cut';
-import { renderDocument } from 'cosight/cut-render';
+import { decodeSourceAudio, renderDocument } from 'cosight/cut-render';
 import { ffmpegPath } from '../scripts/lib/core.mjs';
 
 const ffmpeg = ffmpegPath(process.cwd());
@@ -16,6 +16,30 @@ const temp = t => {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     return dir;
 };
+
+test('preview reads the exact source PCM used by export, including silent and late tracks', async t => {
+    const dir = temp(t), file = path.join(dir, 'dual.mkv');
+    ff('-f', 'lavfi', '-i', 'color=blue:s=160x90:d=1', '-f', 'lavfi', '-i', 'anullsrc=r=48000:d=1',
+        '-itsoffset', '0.25', '-f', 'lavfi', '-i', 'sine=frequency=440:r=48000:d=0.75',
+        '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-c:a', 'pcm_s16le', file);
+    const read = (track, mark) => decodeSourceAudio({ dir, ffmpeg, media: { file, track, mark } });
+    const chosen = await read(), first = await read(1), second = await read(2);
+    assert.deepEqual(chosen, second);
+    assert.deepEqual([chosen.track, chosen.tracks, chosen.channels, chosen.sampleRate], [2, 2, 2, 48000]);
+    assert.equal(first.track, 1);
+    assert.notEqual(first.file, chosen.file);
+    assert.ok(fs.readFileSync(first.file).every(v => !v));
+    const bytes = fs.readFileSync(chosen.file);
+    assert.equal(bytes.length, chosen.samples * 4);
+    assert.ok(bytes.subarray(0, 48000 * 4 * 0.2).every(v => !v));
+    assert.ok(bytes.subarray(48000 * 4 * 0.3).some(Boolean));
+    await assert.rejects(read(3), /2 sound tracks/);
+    await assert.rejects(read(2, 'wrong'), /changed since import/);
+    const silent = path.join(dir, 'silent.mp4');
+    ff('-i', file, '-an', '-c:v', 'copy', silent);
+    assert.equal(await decodeSourceAudio({ dir, ffmpeg, media: { file: silent } }), null);
+    await assert.rejects(decodeSourceAudio({ dir, ffmpeg, media: { file: silent, track: 1 } }), /0 sound tracks/);
+});
 
 test('a prepared card, cover, transparent movie and original sound land on the requested frames', async t => {
     const dir = temp(t), out = path.join(dir, 'film.mp4'), srt = path.join(dir, 'film.srt');

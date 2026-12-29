@@ -118,6 +118,17 @@ Use `cutImpact(result, edits)` from `cosight/cut` for the CLI's proposal checks.
 `moved` lists untouched attached clips that would start over different footage.
 Keep these warnings separate from the full list of problems in `result.after`.
 
+For audio monitoring, call `await decodeSourceAudio({ dir, ffmpeg, media })` from
+`cosight/cut-render` in Node. Supply a host-owned working directory and a local
+`media.file` with optional `track` and `mark`. Omit the track to use the same
+automatic choice as import and export. An explicit track counts from 1 and can
+be silent. A video with no audio returns `null`. An invalid selection throws.
+Read the returned `file` as interleaved signed 16-bit little-endian stereo PCM at
+`sampleRate` Hz. `samples` counts stereo frames, `track` is the chosen track, and
+`tracks` is the number of readable audio streams. The host can share the cache
+across selections and remove it after reading. These are the source samples
+before clip speed, effects and final loudness processing.
+
 When a media entry has a `mark`, compare it with `await recordingMark(blob)` from
 `cosight/cut` before reusing a cached recording. This reads up to 1 MiB of samples
 from the bytes you will play. A file path alone cannot identify a recording.

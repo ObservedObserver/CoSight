@@ -2,12 +2,12 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CutDoc } from '../types/cut.js';
+import type { CutDoc, CutMedia } from '../types/cut.js';
 import { resolveCut, validate } from '../templates/vk-cut.mjs';
 import { cutWords, type Transcript } from '../templates/vk-transcript.mjs';
 import { resolveProfile } from './lib/core.mjs';
 import { renderCut } from './lib/cut-render.mjs';
-import { Footage } from './lib/footage.mjs';
+import { Footage, RATE } from './lib/footage.mjs';
 import { renderGuard } from './lib/resources.mjs';
 
 /** Check the CLI's disk and memory limits before a host starts staging large inputs. */
@@ -15,6 +15,30 @@ export function prepareRender(dir: string): () => void {
     const guard = renderGuard(dir, dir);
     guard.check();
     return () => guard.check();
+}
+
+type Source = Pick<CutMedia, 'file' | 'mark' | 'track'>;
+
+function recording(dir: string, ffmpeg: string, media: Source) {
+    const f = new Footage(dir, media.file, ffmpeg, media.track);
+    if (!f.stat().isFile()) throw new Error(`${media.file} is not a file`);
+    if (media.mark !== undefined && f.mark() !== media.mark) throw new Error(`${media.file} has changed since import`);
+    return f;
+}
+
+/** The original samples used by the mixer, before clip timing, gain or effects.
+ * The caller owns dir and its cache. Read the returned s16le file in chunks.
+ * Tracks are one-based in film.json. An omitted track uses the importer's choice.
+ */
+export async function decodeSourceAudio({ dir, ffmpeg, media }: { dir: string; ffmpeg: string; media: Source }) {
+    const f = recording(dir, ffmpeg, media);
+    const { audio } = await f.probe();
+    if (!audio.length && media.track === undefined) return null;
+    const track = await f.sound() + 1;
+    const { file, samples } = await f.pcm();
+    const damage = await f.soundDamage();
+    if (damage || !samples) throw new Error(damage || `No samples decoded from ${media.file}`);
+    return { file, samples, sampleRate: RATE, channels: 2 as const, track, tracks: audio.length };
 }
 
 export interface RenderLayer {
@@ -70,10 +94,7 @@ export async function renderDocument({ doc, dir, ffmpeg, out, layers, transcript
 
     const footage = new Map<string, Footage>();
     for (const { media } of film.clips) if (media && !footage.has(media)) {
-        const m = doc.media[media], f = new Footage(dir, m.file, ffmpeg, m.track);
-        if (!f.stat().isFile()) throw new Error(`${m.file} is not a file`);
-        if (m.mark !== undefined && f.mark() !== m.mark) throw new Error(`${m.file} has changed since import`);
-        footage.set(media, f);
+        footage.set(media, recording(dir, ffmpeg, doc.media[media]));
     }
     const prepared = [];
     for (const [order, layer] of layers.entries()) {
