@@ -123,6 +123,15 @@ export const filmFrame = (c: PlacedClip, src: number) => c.start + Math.round((s
 /** Source frame shown at film frame `f` of a placed clip (fractional when the clip is not at normal speed). */
 export const sourceFrame = (c: PlacedClip, f: number) => c.in! + (f - c.start) * (c.speed ?? 1);
 
+/** Pixel layout shared by the FFmpeg compositor and interactive preview. All crops stay on the chroma grid. */
+export function pictureFit(v: { width: number; height: number }, c: CutClip, W: number, H: number, bars: boolean) {
+    const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+    const zoom = c.zoom ?? 1, [fx, fy] = c.focus ?? [0.5, 0.5], s = Math[c.fit === 'cover' ? 'max' : 'min'](W / v.width, H / v.height) * zoom;
+    const near = (n: number, full: number) => (Math.abs(n - full) <= 2 ? full : even(n)), sw = near(v.width * s, W), sh = near(v.height * s, H), w = Math.min(sw, W), h = Math.min(sh, H);
+    const at = (f: number, all: number, part: number) => Math.round(Math.max(0, Math.min(all - part, f * all - part / 2)) / 2) * 2;
+    return { sw, sh, w, h, x: at(fx, sw, w), y: at(fy, sh, h), width: bars ? W : w, height: bars ? H : h };
+}
+
 export function resolveCut(doc: CutDoc): ResolvedCut {
     const clips: PlacedClip[] = [], problems: CutProblem[] = [], spine: PlacedClip[] = [];
     const main = doc.tracks.find(t => t.kind === 'main')!;

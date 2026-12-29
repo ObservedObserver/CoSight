@@ -9,9 +9,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Browser } from 'playwright-core';
+import type { CutRender, RenderLayer } from '../cut-render.mjs';
+export type { CutRender } from '../cut-render.mjs';
 import type { CutDoc, PlacedClip, ResolvedCut } from '../../types/cut.js';
 import type { EncoderProfile, ProjectConfig } from '../../types/project.js';
-import { sourceFrame } from '../../templates/vk-cut.mjs';
+import { pictureFit, sourceFrame } from '../../templates/vk-cut.mjs';
+import { TEXT_FONT as FONT, textFade, textLayout } from '../../templates/vk-cut-art.mjs';
 import { audioCodec, capture, encoderArgs, launch, openPage, patiently, pool, resourceFiles, run, sha, sourceHash, step, usableProfile, writeJsonAtomic, readJson } from './core.mjs';
 import { EARLY, Footage, FRAME_BYTES, loudnessOf, pictureAt, RATE, seekTo } from './footage.mjs';
 import { renderGuard } from './resources.mjs';
@@ -26,18 +29,25 @@ const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 const onGrid = (n: number) => Math.round(n / 2) * 2;
 type Chromium = typeof import('playwright-core').chromium;
 
-export interface CutContext {
-    cfg: ProjectConfig;
+interface RenderContext {
+    cfg: Pick<ProjectConfig, 'dir'>;
     doc: CutDoc;
     film: ResolvedCut;
     ffmpeg: string;
-    chromium: Chromium;
     footage: Map<string, Footage>;
     /** Transcripts by media id, for the media that have one. */
     words: Map<string, Word[]>;
     say?: (line: string) => void;
 }
-const cacheDir = (cfg: ProjectConfig, name: string) => { const d = path.join(cfg.dir, '.video-kit', 'cut', name); fs.mkdirSync(d, { recursive: true }); return d; };
+export interface CutContext extends RenderContext {
+    cfg: ProjectConfig;
+    chromium: Chromium;
+}
+interface PreparedContext extends RenderContext {
+    layers: Layer[];
+    onProgress?: (percent: number) => void;
+}
+const cacheDir = (cfg: RenderContext['cfg'], name: string) => { const d = path.join(cfg.dir, '.video-kit', 'cut', name); fs.mkdirSync(d, { recursive: true }); return d; };
 async function atomically(file: string, make: (tmp: string) => Promise<unknown>) {
     const ext = path.extname(file), tmp = `${file.slice(0, -ext.length)}.${process.pid}.tmp${ext}`;
     try { await make(tmp); fs.renameSync(tmp, file); } finally { fs.rmSync(tmp, { force: true }); }
@@ -85,18 +95,18 @@ export function srt(captions: Caption[], fps: number) {
 /* ---------------------------------------------------------------- what the browser draws */
 
 const escape = (s: unknown) => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
-const FONT = `'Inter Tight',Inter,'Helvetica Neue','PingFang SC','Hiragino Sans GB','Noto Sans SC','Noto Sans CJK SC','Microsoft YaHei',sans-serif`;
-function textHtml(text: string, props: Record<string, unknown>, W: number, H: number, captions: boolean) {
-    const u = Math.min(W, H) / 1080, size = Number(props.size ?? 64) * u, place = String(props.pos ?? 'lower');
+function textHtml(c: PlacedClip, W: number, H: number, captions: boolean) {
+    const { place, top, side, bottom, percent, color, shadows, title, sub } = textLayout(c, W, H, captions);
     const box = place === 'center' ? 'align-items:center;justify-content:center;text-align:center' : place === 'top' ? 'align-items:flex-start;justify-content:flex-start' : 'align-items:flex-end;justify-content:flex-start';
-    return `<div style="position:absolute;inset:0;display:flex;${box};padding:${84 * u}px ${96 * u}px ${(captions && place === 'lower' ? 168 : 84) * u}px"><div style="max-width:86%;color:${escape(props.color ?? '#fff')};text-shadow:0 ${2 * u}px ${14 * u}px rgba(0,0,0,.55),0 0 ${3 * u}px rgba(0,0,0,.5)">
-<div style="font:600 ${size}px/1.2 ${FONT};letter-spacing:-.01em;white-space:pre-wrap">${escape(text)}</div>${props.sub ? `<div style="font:400 ${size * 0.55}px/1.4 ${FONT};margin-top:${10 * u}px;opacity:.86;white-space:pre-wrap">${escape(props.sub)}</div>` : ''}</div></div>`;
+    const shadow = shadows.map(s => `0 ${s.y ? s.y + 'px' : '0'} ${s.blur}px ${s.color}`).join(',');
+    return `<div style="position:absolute;inset:0;display:flex;${box};padding:${top}px ${side}px ${bottom}px"><div style="max-width:${percent}%;color:${escape(color)};text-shadow:${shadow}">
+<div style="font:${title.weight} ${title.size}px/${title.leading} ${FONT};letter-spacing:${title.spacing};white-space:pre-wrap">${escape(title.text)}</div>${sub.text ? `<div style="font:${sub.weight} ${sub.size}px/${sub.leading} ${FONT};margin-top:${sub.gap}px;opacity:${sub.opacity};white-space:pre-wrap">${escape(sub.text)}</div>` : ''}</div></div>`;
 }
 function captionHtml(text: string, size: number, W: number, H: number, top: boolean) {
     const u = Math.min(W, H) / 1080;
     return `<div style="position:absolute;left:0;right:0;${top ? 'top' : 'bottom'}:${58 * u}px;text-align:center"><span style="display:inline-block;max-width:84%;font:500 ${size * u}px/1.35 ${FONT};color:#fff;background:rgba(8,9,10,.72);border-radius:${8 * u}px;padding:${6 * u}px ${18 * u}px;white-space:pre-wrap">${escape(text)}</span></div>`;
 }
-interface Layer { order: number; card: boolean; start: number; end: number; file: string; still: boolean; fade: number; key: string }
+interface Layer extends RenderLayer { order: number; fade: number; key: string }
 
 /** Files the page of this project was seen to load, wherever they are: a change in any of them can change a graphic. */
 const seenFile = (cfg: ProjectConfig) => path.join(cacheDir(cfg, 'layers'), 'files.json');
@@ -119,7 +129,7 @@ async function drawLayers(ctx: CutContext, browser: () => Promise<Browser>, burn
     const drawn = film.clips.filter(c => c.graphic !== undefined || c.text !== undefined);
     let files = seen(cfg), source = drawn.some(c => c.graphic) ? sourceHash(cfg, files) : '';
     for (const c of drawn) {
-        if (c.text !== undefined) { still(textHtml(c.text, { ...(c.kind === 'main' && { pos: 'center' }), ...c.props }, W, H, burn && doc.captions?.pos !== 'top'), c.start, c.end, c.kind === 'main' ? 0 : Math.min(6, Math.floor((c.end - c.start) / 3)), c.kind === 'main'); continue; }
+        if (c.text !== undefined) { still(textHtml(c, W, H, burn && doc.captions?.pos !== 'top'), c.start, c.end, textFade(c), c.kind === 'main'); continue; }
         const key = graphicKey(source, c, doc), layer = { order: order++, card: c.kind === 'main', start: c.start, end: c.end, file: path.join(dir, key + '.mov'), still: false, fade: 0, key };
         if (fs.existsSync(layer.file)) { touch(layer.file); layers.push(layer); known.push({ layer, clip: c, files, source }); continue; }
         if (!only) { layers.push(layer); coded.push({ layer, clip: c }); continue; }
@@ -218,15 +228,13 @@ async function drawLayers(ctx: CutContext, browser: () => Promise<Browser>, burn
 
 /** Scale, crop and pad one source into an area. `bars` fills what is left with black, otherwise the size is returned. */
 function geometry(v: { width: number; height: number }, c: PlacedClip, W: number, H: number, bars: boolean) {
-    const zoom = c.zoom ?? 1, [fx, fy] = c.focus ?? [0.5, 0.5], s = Math[c.fit === 'cover' ? 'max' : 'min'](W / v.width, H / v.height) * zoom;
-    const near = (n: number, full: number) => (Math.abs(n - full) <= 2 ? full : even(n)), sw = near(v.width * s, W), sh = near(v.height * s, H), w = Math.min(sw, W), h = Math.min(sh, H);
-    const at = (f: number, all: number, part: number) => Math.round(Math.max(0, Math.min(all - part, f * all - part / 2)) / 2) * 2;
-    const crop = w < sw || h < sh ? `,crop=${w}:${h}:${at(fx, sw, w)}:${at(fy, sh, h)}` : '', pad = bars && (w < W || h < H) ? `,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2` : '';
-    return { size: [sw, sh], after: crop + pad + ',setsar=1', w: bars ? W : w, h: bars ? H : h };
+    const { sw, sh, w, h, x, y, width, height } = pictureFit(v, c, W, H, bars);
+    const crop = w < sw || h < sh ? `,crop=${w}:${h}:${x}:${y}` : '', pad = bars && (w < W || h < H) ? `,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2` : '';
+    return { size: [sw, sh], after: crop + pad + ',setsar=1', w: width, h: height };
 }
 interface Piece { from: number; n: number; args: string[]; key: string }
 
-async function pieces(ctx: CutContext, layers: Layer[], profile: EncoderProfile, W: number, H: number, only?: number[]): Promise<Piece[]> {
+async function pieces(ctx: RenderContext, layers: Layer[], profile: EncoderProfile, W: number, H: number, only?: number[]): Promise<Piece[]> {
     const { doc, film, footage, ffmpeg } = ctx, { fps } = doc, out: Piece[] = [];
     const covers = film.clips.filter(c => c.kind === 'cover');
     /** Exactly n film frames of a clip, starting k frames into it, on time base 1/fps from 0. */
@@ -297,7 +305,7 @@ async function pieces(ctx: CutContext, layers: Layer[], profile: EncoderProfile,
 interface Voice { file: string; have: number; src: number; at: number; n: number; gain: number; fadeIn: number; fadeOut: number; duck: [number, number][] | null; duckBy: number; loop: boolean }
 const EDGE = 384; // 8 ms, so a cut in the middle of room tone does not click
 
-export async function soundPlan(ctx: CutContext): Promise<Voice[]> {
+export async function soundPlan(ctx: RenderContext): Promise<Voice[]> {
     const { cfg, doc, film, footage, words, ffmpeg } = ctx, S = RATE / doc.fps, main = film.clips.filter(c => c.kind === 'main'), out: Voice[] = [];
     const heard = film.clips.filter(c => c.media && (c.kind === 'cover' ? c.mute === false : !c.mute));
     for (const c of heard) for (const g of [c.gain, c.duck, doc.media[c.media!].gain]) if (g !== undefined && !Number.isFinite(g)) throw new Error(`${c.ref}: ${JSON.stringify(g)} is not a level in dB`);
@@ -399,17 +407,20 @@ export function mix(voices: Voice[], total: number, file: string) {
 
 /* ---------------------------------------------------------------- all of it */
 
-export interface CutRender { file: string; srt: string | null; frames: number; pieces: number; made: number; lufs: number | null; seconds: number; size: [number, number]; damaged: { frame: number; message: string; sound?: boolean }[]; /** fingerprint() of what was rendered. */ cut: string }
 /** Messages of decoders that carry on after a seek and lose nothing. */
 const HARMLESS = /co located POCs|mmco: unref|number of reference frames|reference picture missing during reorder|Missing reference picture|Failed setup for format|hwaccel initiali[sz]ation|Last message repeated/;
-export async function renderCut(ctx: CutContext, { profile, out, burn = false, target = -16, makeWay, wrote }: { profile: EncoderProfile; out: string; burn?: boolean; target?: number; makeWay?: (file: string) => void; wrote?: (file: string) => void }): Promise<CutRender> {
-    const t0 = Date.now(), { cfg, doc, film, ffmpeg, chromium } = ctx, scale = profile.scale, W = even(doc.width * scale), H = even(doc.height * scale);
+export async function renderCut(ctx: CutContext | PreparedContext, { profile, out, burn = false, target = -16, makeWay, wrote }: { profile: EncoderProfile; out: string; burn?: boolean; target?: number; makeWay?: (file: string) => void; wrote?: (file: string) => void }): Promise<CutRender> {
+    const t0 = Date.now(), { cfg, doc, film, ffmpeg } = ctx, scale = profile.scale, W = even(doc.width * scale), H = even(doc.height * scale);
+    const progress = 'layers' in ctx ? ctx.onProgress : undefined;
     // `vk disk --prune` leaves alone what was used lately
     for (const f of ctx.footage.values()) if (fs.existsSync(f.dir)) touch(f.dir);
-    let opened: Promise<Browser> | null = null;
-    const browser = () => (opened ??= launch(chromium));
     let layers: Layer[];
-    try { layers = await drawLayers(ctx, browser, burn); } finally { if (opened) await (await opened as Browser).close(); }
+    if ('layers' in ctx) layers = ctx.layers;
+    else {
+        let opened: Promise<Browser> | null = null;
+        const browser = () => (opened ??= launch(ctx.chromium));
+        try { layers = await drawLayers(ctx, browser, burn); } finally { if (opened) await (await opened as Browser).close(); }
+    }
 
     const cut = fingerprint(ctx), dir = cacheDir(cfg, 'pieces'), list = await pieces(ctx, layers, profile, W, H), file = (p: Piece) => path.join(dir, p.key + '.mp4'), notes = (p: Piece) => path.join(dir, p.key + '.txt');
     const missing = [...new Map(list.filter(p => { if (!fs.existsSync(file(p))) return true; touch(file(p)); if (fs.existsSync(notes(p))) touch(notes(p)); return false; }).map(p => [p.key, p])).values()], guard = renderGuard(cfg.dir, path.dirname(out));
@@ -423,8 +434,10 @@ export async function renderCut(ctx: CutContext, { profile, out, burn = false, t
             if (said.length) fs.writeFileSync(notes(p), said[0].replace(/^(\[[^\]]*\] )+/, '').slice(0, 200)); else fs.rmSync(notes(p), { force: true });
         }).catch(e => { throw new Error(`the picture at frame ${p.from} could not be made. ${e.message}`); }));
         if (++done % 10 === 0) ctx.say?.(`  picture ${done}/${missing.length}`);
+        progress?.(Math.floor(80 * done / missing.length));
     });
 
+    if (!missing.length) progress?.(80);
     sweepStopped(cacheDir(cfg, 'work'), out);
     const work = fs.mkdtempSync(path.join(cacheDir(cfg, 'work'), `r-${process.pid}-`));
     try {
@@ -442,6 +455,7 @@ export async function renderCut(ctx: CutContext, { profile, out, burn = false, t
             const gain = lufs === null || lufs <= -65 ? 0 : target - lufs;
             heard.push('-af', `volume=${gain.toFixed(2)}dB,alimiter=limit=0.7762:attack=4:release=60:level=disabled:latency=1`, '-c:a', audioCodec(ffmpeg), '-b:a', '256k', '-ar', String(RATE));
         }
+        progress?.(90);
         fs.mkdirSync(path.dirname(out), { recursive: true });
         try {
             await run(ffmpeg, ['-hide_banner', '-nostdin', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', index, ...(voices.length ? raw : []), '-map', '0:v', ...(voices.length ? ['-map', '1:a'] : []), '-c:v', 'copy', ...heard, '-movflags', '+faststart', partial]);
@@ -478,7 +492,10 @@ export async function renderFrames(ctx: CutContext, frames: number[], name: (f: 
     return frames.map(name);
 }
 /** Everything a render is made from. A render with another fingerprint shows an older film. */
-export function fingerprint({ cfg, doc, film, footage, words }: CutContext) {
+export function fingerprint(ctx: CutContext | PreparedContext) {
+    const { doc, film, footage, words } = ctx;
     const used = [...new Set(film.clips.map(c => c.media).filter(Boolean) as string[])].sort();
-    return sha([VERSION, doc, used.map(id => [footage.get(id)!.key, words.get(id)?.map(w => [w.a, w.b, w.text]) ?? null]), film.clips.some(c => c.graphic) ? sourceHash(cfg, seen(cfg)) : '']);
+    const graphics = 'layers' in ctx ? ctx.layers.map(l => [l.key, l.start, l.end, l.still, l.card, l.fade])
+        : film.clips.some(c => c.graphic) ? sourceHash(ctx.cfg, seen(ctx.cfg)) : '';
+    return sha([VERSION, doc, used.map(id => [footage.get(id)!.key, words.get(id)?.map(w => [w.a, w.b, w.text]) ?? null]), graphics]);
 }

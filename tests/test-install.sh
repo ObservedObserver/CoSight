@@ -13,11 +13,22 @@ do
         npm install --no-audit --no-fund
         cat > src/shared-cut.ts <<'TS'
 import { applyOps, newCut, type CutDoc, type CutOp } from 'cosight/cut';
+import { paintCaption, paintMotion, paintStill, paintTitle } from 'cosight/cut-art';
+import { renderDocument, type RenderLayer, type CutRender } from 'cosight/cut-render';
 import { fixed, type Word } from 'cosight/transcript';
 const source: CutDoc = newCut(24, 1280, 720);
 const insert: CutOp = { op: 'insert', track: 'main', clip: { id: 'g', text: 'Title', frames: 24 } };
 export const result = applyOps(source, insert);
 export const words: Word[] = fixed([]);
+export function paint(ctx: CanvasRenderingContext2D, image: HTMLImageElement) {
+    paintStill(ctx, image);
+    paintMotion(ctx, 'orbit', 0);
+    paintTitle(ctx, 'Title', '', 0, 1, true, 0);
+    paintCaption(ctx, 'Words', 36, false);
+}
+export const render = (layers: RenderLayer[]): Promise<CutRender> => renderDocument({
+    doc: result.doc, dir: '/tmp/work', ffmpeg: 'ffmpeg', out: '/tmp/movie.mp4', layers,
+});
 // A missing transitive declaration would silently turn this type into any.
 // @ts-expect-error the movie frame rate is numeric
 source.fps = '24';
@@ -33,10 +44,15 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import videoKit from 'cosight/vite';
 import { newCut, applyOps } from 'cosight/cut';
+import { paintCaption, paintMotion, paintStill, paintTitle } from 'cosight/cut-art';
+import { prepareRender, renderDocument } from 'cosight/cut-render';
 import { fixed } from 'cosight/transcript';
 import fs from 'node:fs';
 assert.ok(fs.statSync(new URL(import.meta.resolve('cosight/transcribe.swift'))).size > 0);
 assert.deepEqual(fixed([]), []);
+assert.equal(typeof renderDocument, 'function');
+assert.equal(typeof prepareRender, 'function');
+for (const paint of [paintCaption, paintMotion, paintStill, paintTitle]) assert.equal(typeof paint, 'function');
 assert.equal(applyOps(newCut(24, 1280, 720), { op: 'insert', track: 'main',
     clip: { id: 'g', text: 'Title', frames: 24 } }).after.frames, 24);
 const server = await createServer({
@@ -46,6 +62,8 @@ const server = await createServer({
 try {
     await server.listen();
     const base = 'http://127.0.0.1:' + server.httpServer.address().port;
+    await server.transformRequest('/src/main.tsx');
+    await server.waitForRequestsIdle();
     const response = await fetch(base + '/__vk/review');
     assert.equal(response.headers.get('x-vk-review'), '1');
     assert.match(await response.text(), /src="\.\/vk-review\.js"/);

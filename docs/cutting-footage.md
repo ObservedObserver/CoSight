@@ -119,9 +119,53 @@ and rejects partial imports. The CLI uses its permissive `'cli'` mode. Both skip
 WebVTT notes and style blocks. Use `import.meta.resolve('cosight/transcribe.swift')`
 to locate the macOS recognizer source. The host handles compilation and audio input.
 
-Keep UI state, persistence and rendering in the host. When adding a rule, test the
-plugin first, then verify the same input in each consumer. A plugin checkout can
-be built and tested without a desktop checkout.
+Use `resolveCut(doc)` for the playhead, track lanes and the export range. Its
+positions are film frames. `sourceFrame` maps a film frame to the corresponding
+frame of a placed clip. `pictureFit` shares the compositor's crop, zoom and
+focus math with a preview. Keep UI state, local file handles and undo history
+in the host. A plugin checkout builds and tests independently of Desktop.
+
+### Render a document from Node
+
+An editor with its own drawing surface can supply transparent layers directly.
+The same renderer used by `vk cut render` handles source timing, covers, audio
+mixing, normalization, encoding and the final frame count check. For example,
+to render a footage-only film with no graphics or captions, use
+
+```ts
+import { renderDocument } from 'cosight/cut-render'
+
+const result = await renderDocument({
+    doc, dir: privateWorkDir, ffmpeg: ffmpegPath, out: newMoviePath, layers: [],
+})
+```
+
+Give each concurrent job its own working directory. Media paths are absolute
+or relative to that directory. Before copying large media, call
+`const check = prepareRender(privateWorkDir)` from `cosight/cut-render` and
+call `check()` between writes to apply the CLI's disk and memory limits.
+The output must be a new MP4 on a filesystem
+that supports hard links. A neighboring SRT is untouched. Check
+`result.damaged` before delivering an export.
+
+This API skips the project page. Supply **all** graphics, text and burned
+captions as layers. Each has an absolute `file`, a `start` frame (inclusive),
+an `end` frame (exclusive), and booleans `still` and `card`. Use a full-frame
+PNG for a still or a transparent movie at the film rate for an animation.
+Cards sit below covers, other graphics above. Within each group, later
+layers draw over earlier ones. Optional `fade` is the number of frames of
+opacity fade at each end. Use the CLI to run project-specific React code or
+generate captions from plugin transcripts.
+
+### Open a Desktop project
+
+In the saved folder run `npm install` to install the bundled `cosight.tgz`,
+then `npx vk cut show` and `npx vk cut render`. The folder uses the regular
+footage template and `film.json`. The built-in graphics `Still` (embedded PNG
+or JPEG in `props.image`), `Motion`, `NativeTitle` and `NativeCaption` share
+their canvas drawing functions through `cosight/cut-art`. Titles and captions
+with `props.hidden` remain editable without appearing in the movie. A project's
+own exports from `src/graphics.tsx` take precedence over the built-ins.
 
 ## Footage it handles
 

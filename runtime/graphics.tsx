@@ -1,4 +1,5 @@
 import React from 'react';
+import { portableGraphics } from './cut-art';
 import { mountFilm } from './mount';
 import { Seq } from './timeline';
 
@@ -32,6 +33,9 @@ export async function mountGraphics(graphics: Record<string, unknown>, options: 
         cut = (await r.json()) as Cut;
     }
     const { fps, width, height, frames, clips, transparent } = cut;
+    // A project's own components always take precedence, including its own Still format.
+    const stills = Object.hasOwn(graphics, 'Still') ? [] : clips.filter(c => c.graphic === 'Still').map(c => c.props?.image);
+    graphics = { ...await portableGraphics(stills), ...graphics };
     for (const c of clips) if (c.graphic && typeof graphics[c.graphic] !== 'function' && typeof graphics[c.graphic] !== 'object') throw new Error(`src/graphics.tsx does not export ${c.graphic} (used by ${c.ref}). It exports ${Object.keys(graphics).join(', ') || 'nothing'}`);
     if (transparent) {
         const style = document.createElement('style');

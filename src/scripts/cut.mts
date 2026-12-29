@@ -40,6 +40,7 @@ import path from 'node:path';
 import type { CutClip, CutDoc, CutMedia, CutOp, Moment, PlacedClip } from '../types/cut.js';
 import type { CliArgs } from '../types/project.js';
 import { applyOps, CutError, format, freeId, fullRef, isSource, newCut, resolveCut, under, validate } from '../templates/vk-cut.mjs';
+import { CUT_ART } from '../templates/vk-cut-art.mjs';
 import { BOOL, deps, fmtMB, launch, loadConfig, parseTime, readJson, renderLock, resolveProfile, run, shown, tc, writeJsonAtomic } from './lib/core.mjs';
 import { createCut, edit, hasCut, readCut, receipts, restoreCut, type EditResult } from './lib/cut-store.mjs';
 import { listenBack, mainLanguage, measureFile, readFindings, type Finding } from './lib/cut-check.mjs';
@@ -471,7 +472,7 @@ async function graphic(args: CliArgs) {
     if (args.sub) c.props = { ...c.props, sub: String(args.sub) };
     if (args.pos) c.props = { ...c.props, pos: String(args.pos) };
     if (args.for !== undefined) c.frames = frames(args.for, fps, '--for');
-    if (c.graphic) {
+    if (c.graphic && !CUT_ART.some(name => name === c.graphic)) {
         const file = path.join(ctx.cfg.dir, 'src', 'graphics.tsx');
         if (fs.existsSync(file) && !new RegExp(`\\b${c.graphic.replace(/\$/g, '\\$')}\\b`).test(fs.readFileSync(file, 'utf8'))) throw new Error(`src/graphics.tsx has no ${c.graphic}: write the component there first`);
     }

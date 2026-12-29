@@ -18,6 +18,14 @@
       "types": "./.types/templates/vk-cut.d.mts",
       "default": "./templates/vk-cut.mjs"
     },
+    "./cut-art": {
+      "types": "./.types/templates/vk-cut-art.d.mts",
+      "default": "./templates/vk-cut-art.mjs"
+    },
+    "./cut-render": {
+      "types": "./.types/scripts/cut-render.d.mts",
+      "default": "./scripts/cut-render.mjs"
+    },
     "./transcript": {
       "types": "./.types/templates/vk-transcript.d.mts",
       "default": "./templates/vk-transcript.mjs"
@@ -51,7 +59,9 @@
     "docs/upgrading.md",
     "adapters/codex/AGENTS.md",
     ".types/vite-plugin.d.mts",
+    ".types/scripts/cut-render.d.mts",
     ".types/templates/vk-cut.d.mts",
+    ".types/templates/vk-cut-art.d.mts",
     ".types/templates/vk-transcript.d.mts",
     ".types/types/cut.d.ts"
   ],
