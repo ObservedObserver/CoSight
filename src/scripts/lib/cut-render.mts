@@ -373,6 +373,16 @@ export function mix(voices: Voice[], total: number, file: string) {
 
 /** Messages of decoders that carry on after a seek and lose nothing. */
 const HARMLESS = /co located POCs|mmco: unref|number of reference frames|reference picture missing during reorder|Missing reference picture|Failed setup for format|hwaccel initiali[sz]ation|Last message repeated/;
+// Virtualized macOS can log a missing optional scaler even on a successful
+// decode. Match that line alone so a following corrupt frame still surfaces.
+export function pictureDamage(stderr: string) {
+    for (const line of stderr.split('\n')) {
+        const message = line.replace(/^(\[[^\]]*\] )+/, '').trim();
+        if (!message || HARMLESS.test(message) || /^IOServiceMatchingfailed for: AppleM\d+ScalerParavirtDriver$/.test(message)) continue;
+        return message.slice(0, 200);
+    }
+    return null;
+}
 export async function renderCut(ctx: CutContext | PreparedContext, { profile, out, burn = false, target = -16, makeWay, wrote }: { profile: EncoderProfile; out: string; burn?: boolean; target?: number; makeWay?: (file: string) => void; wrote?: (file: string) => void }): Promise<CutRender> {
     const t0 = Date.now(), { cfg, doc, film, ffmpeg } = ctx, scale = profile.scale, W = even(doc.width * scale), H = even(doc.height * scale);
     const progress = 'layers' in ctx ? ctx.onProgress : undefined;
@@ -394,8 +404,8 @@ export async function renderCut(ctx: CutContext | PreparedContext, { profile, ou
         guard.check();
         await atomically(file(p), tmp => run(ffmpeg, ['-hide_banner', '-nostdin', '-y', '-loglevel', 'error', ...p.args, tmp]).then(r => {
             // ffmpeg carries on over damaged footage with a frozen picture. Say so, now and every time the piece is reused
-            const said = r.err.split('\n').filter(l => l.trim() && !HARMLESS.test(l));
-            if (said.length) fs.writeFileSync(notes(p), said[0].replace(/^(\[[^\]]*\] )+/, '').slice(0, 200)); else fs.rmSync(notes(p), { force: true });
+            const message = pictureDamage(r.err);
+            if (message) fs.writeFileSync(notes(p), message); else fs.rmSync(notes(p), { force: true });
         }).catch(e => { throw new Error(`the picture at frame ${p.from} could not be made. ${e.message}`); }));
         if (++done % 10 === 0) ctx.say?.(`  picture ${done}/${missing.length}`);
         progress?.(Math.floor(80 * done / missing.length));

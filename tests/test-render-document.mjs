@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { newCut } from 'cosight/cut';
 import { decodeSourceAudio, prepareRender, renderDocument } from 'cosight/cut-render';
 import { ffmpegPath } from '../scripts/lib/core.mjs';
+import { pictureDamage } from '../scripts/lib/cut-render.mjs';
 
 const ffmpeg = ffmpegPath(process.cwd());
 const ff = (...args) => execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
@@ -16,6 +17,13 @@ const temp = t => {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     return dir;
 };
+
+test('a macOS virtual scaler warning does not mask frame damage', () => {
+    const warning = 'IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver';
+    assert.equal(pictureDamage(warning), null);
+    assert.equal(pictureDamage(warning + '\n[h264 @ 0x1] corrupt decoded frame'), 'corrupt decoded frame');
+    assert.equal(pictureDamage('IOServiceMatchingfailed for: another driver'), 'IOServiceMatchingfailed for: another driver');
+});
 
 test('hosts can check space for the whole snapshot before staging media', t => {
     const dir = temp(t);
