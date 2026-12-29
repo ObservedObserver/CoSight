@@ -188,16 +188,15 @@ export function buildWorld(cfg: ProjectConfig, tracked: Coverage | null, files: 
     const inline = (k: string) => /\.(json|css)(\?import)?$/i.test(k) && !plain.has(k.split('?')[0]);
     const covered = new Set(resourceFiles(cfg, Object.keys(mods).filter(inline).map((k) => origin + k.split('?')[0])));
     const stat = staticFiles(cfg, files, covered);
-    const id = h(
-        JSON.stringify([
-            Object.entries(stat).sort(),
-            Object.entries(atomic).sort(),
-            Object.entries(mods)
-                .map(([k, m]) => [k, m.skel])
-                .sort(),
-        ])
-    );
-    return { id, mods, atomic, stat };
+    const fixed = Object.entries(stat).sort();
+    const scriptsByKey = Object.entries(atomic).sort();
+    const skeletons = Object.entries(mods).map(([k, m]) => [k, m.skel]).sort();
+    const id = h(JSON.stringify([fixed, scriptsByKey, skeletons]));
+    // Live and snapshot servers stamp their own paths and ports into Vite's
+    // generated scripts. Ignore that noise only when the disk hash also agrees.
+    const projectId = h(JSON.stringify([fixed, scriptsByKey.filter(([k]) =>
+        k !== '/@vite/client' && !k.startsWith('/node_modules/.vite/deps/')), skeletons]));
+    return { id, projectId, mods, atomic, stat };
 }
 
 /** Everything a worker page has run since it loaded, as outermost functions of the world's modules. */
@@ -256,14 +255,15 @@ export function runLog(world: World) {
             if (!ok || stale) return null;
             const fns: DependencyRecord['fns'] = {};
             for (const [key, set] of hits) fns[key] = [...set].sort((x, y) => x - y).map((i) => [i, world.mods[key].fns[i]]);
-            return { world: world.id, fns };
+            return { world: world.id, projectId: world.projectId, fns };
         },
     };
 }
 
 /** Is a cached segment's picture still what the current sources would draw? */
-export function depsValid(deps: DependencyRecord | null, world: World | null) {
-    if (!world || !deps || deps.world !== world.id) return false;
+export function depsValid(deps: DependencyRecord | null, world: World | null, sameSources = false) {
+    if (!world || !deps) return false;
+    if (deps.world !== world.id && !(sameSources && deps.projectId === world.projectId)) return false;
     for (const [key, list] of Object.entries(deps.fns)) {
         const m = world.mods[key];
         if (!m) return false;
@@ -323,4 +323,4 @@ interface ModuleInfo {
     names: string[];
     ranges: ReturnType<typeof outermost>;
 }
-interface DependencyRecord { world: string; fns: Record<string, [number, string][]> }
+interface DependencyRecord { world: string; projectId: string; fns: Record<string, [number, string][]> }

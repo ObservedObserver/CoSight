@@ -206,7 +206,7 @@ export default async function render(args: CliArgs, makeGuard = renderGuard) {
             dirty = all.filter((i) => {
                 const segment = segs[i];
                 if (segment.srcHash === null) return true;
-                if (world && segment.deps) return !depsValid(segment.deps, world);
+                if (world && segment.deps) return !depsValid(segment.deps, world, segment.srcHash === srcHash);
                 return segment.srcHash !== srcHash;
             });
             for (const i of all) if (!dirty.includes(i)) segs[i].srcHash = srcHash;
