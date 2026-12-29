@@ -449,9 +449,11 @@ export function cutImpact({ doc, before, after, changes }: Pick<CutOutcome, 'doc
     const touched = new Set(changes.map(c => c.path.split('#')[0]).filter(p => !p.startsWith('track:')));
     for (const o of ops) if (o.op === 'move') touched.add(fullRef(doc, o.clip));
     // what hangs on the film without being part of the edit: say so when it now sits on something else
+    const previous = new Map(before.clips.map(c => [c.ref, c])), broken = new Set(loose.map(p => p.ref));
     const moved = after.clips.filter(c => {
-        const was = before.clips.find(b => b.ref === c.ref);
-        return was && c.kind !== 'main' && !touched.has(c.ref) && typeof c.at !== 'number' && !loose.some(p => p.ref === c.ref) && under(before, was) !== under(after, c);
+        if (c.kind === 'main' || typeof c.at === 'number' || touched.has(c.ref) || broken.has(c.ref)) return false;
+        const was = previous.get(c.ref);
+        return was && under(before, was) !== under(after, c);
     }).map(c => c.ref);
     return { loose, touched, moved };
 }
