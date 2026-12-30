@@ -30,7 +30,8 @@ await server.listen();
 
 const run = (extra) =>
     new Promise((res) => {
-        const p = spawn('node', [path.join(KIT, 'vk.mjs'), 'render', '--profile', 'draft', '--project', FX, ...extra], {
+        // Compare exact RGB values across independent encodes. VideoToolbox can vary by one level.
+        const p = spawn('node', [path.join(KIT, 'vk.mjs'), 'render', '--profile', 'draft', '--codec', 'x264', '--project', FX, ...extra], {
             stdio: ['ignore', 'pipe', 'pipe'],
             env: { ...process.env, VK_RELOAD_AFTER: '0' },
         });
@@ -52,9 +53,9 @@ const check = (name, ok, detail = '') => {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? `  | ${detail}` : ''}`);
 };
 try {
-    const live = await run([]);
+    const live = await run(['--name', 'fx-draft']);
     check('live render', live.rendered > 0, `${live.rendered} rendered`);
-    const reuse = await run(['--snapshot']);
+    const reuse = await run(['--snapshot', '--name', 'fx-draft']);
     check('--snapshot reuses the live cache', reuse.rendered === 0 && reuse.reused > 0 && /snapshot: rendered from a frozen copy/.test(reuse.out), reuse.out.split('\n').slice(-1)[0]);
     const green = pixel(path.join(FX, 'out/kit/fx-draft.mp4'), 4);
 

@@ -18,7 +18,12 @@ const orig = Object.fromEntries(SRC.map((f) => [f, fs.readFileSync(path.join(FX,
 fs.rmSync(path.join(FX, 'out'), { recursive: true, force: true });
 fs.rmSync(path.join(FX, 'src/new.ts'), { force: true });
 
-const server = await createServer({ configFile: path.join(FX, 'vite.config.mjs'), logLevel: 'error' });
+// Deliver file events explicitly so a loaded CI host cannot delay or coalesce edits.
+const server = await createServer({
+    configFile: path.join(FX, 'vite.config.mjs'),
+    logLevel: 'error',
+    server: { watch: { ignored: () => true } },
+});
 await server.listen();
 
 const cache = path.join(FX, 'out/kit/.vk/fx-draft');
@@ -35,19 +40,21 @@ const sh = (cmd, args, opts = {}) =>
     });
 async function render(extra = [], env = {}) {
     const before = stamps();
-    const r = await sh('node', [path.join(KIT, 'vk.mjs'), 'render', '--profile', 'draft', '--project', FX, ...extra], { env: { ...process.env, VK_RELOAD_AFTER: '0', ...env } });
+    // Compare the rendered pictures without the run-to-run noise of hardware encoders.
+    const r = await sh('node', [path.join(KIT, 'vk.mjs'), 'render', '--profile', 'draft', '--codec', 'x264', '--name', 'fx-draft', '--project', FX, ...extra], { env: { ...process.env, VK_RELOAD_AFTER: '0', ...env } });
     const after = stamps();
     const names = Object.keys(after);
     const redone = names.map((f, i) => (after[f] !== before[f] ? i : -1)).filter((i) => i >= 0);
     const m = /(\d+) rendered, (\d+) reused/.exec(r.stdout) || [];
     return { out: (r.stdout + r.stderr).trim(), rendered: Number(m[1]), reused: Number(m[2]), redone, n: names.length };
 }
-async function edit(file, a, b) {
+async function edit(file, a, b, beforeNotify) {
     const p = path.join(FX, file);
     const s = fs.readFileSync(p, 'utf8');
     if (a !== null && !s.includes(a)) throw new Error(`${file}: "${a}" not found`);
     fs.writeFileSync(p, a === null ? b : s.replace(a, b));
-    await sleep(500); // the dev server's file watcher needs a moment
+    if (beforeNotify) await beforeNotify();
+    server.watcher.emit('change', p);
 }
 function pixel(file, t) {
     const r = spawnSync(ffmpeg, ['-loglevel', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', 'crop=20:20:300:60,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
@@ -93,13 +100,20 @@ try {
 
     await edit('src/other_cut.ts', '= 1', '= 2');
     fs.writeFileSync(path.join(FX, 'src/new.ts'), 'export const x = 1;\n');
-    await sleep(500);
+    server.watcher.emit('add', path.join(FX, 'src/new.ts'));
     expect('edit / add source files this page never loads', await render(), []);
 
     await edit('src/shots_ab.tsx', 'const SIZE = 80;', 'const SIZE = 90;');
     expect('edit a top-level constant', await render(), ALL);
 
-    await edit('src/theme.ts', '#102030', '#203040');
+    // The disk hash can advance before Vite serves the edit. Once the new module
+    // reaches the browser, the old segments must be discarded even at the same disk hash.
+    await edit('src/theme.ts', '#102030', '#203040', () => render());
+    const deadline = Date.now() + 5000;
+    while (!(await server.transformRequest('/src/theme.ts'))?.code.includes('#203040')) {
+        if (Date.now() >= deadline) throw new Error('Vite did not pick up the theme change');
+        await sleep(20);
+    }
     expect('edit a constant in another module', await render(), ALL);
 
     await edit('src/words.json', 'shot d', 'shot D');

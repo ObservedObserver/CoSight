@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { exec, fmtMB, readJson, run, writeJsonAtomic } from './core.mjs';
+import { formatRecordingMark, recordingSamples } from '../../templates/vk-cut.mjs';
 import { availableBytes } from './resources.mjs';
 
 export const RATE = 48000;
@@ -119,9 +120,10 @@ export class Footage {
     at(name: string) { return path.join(this.dir, name); }
     /** What tells this file from another at the same path: its size and a sample of its content, not its date. */
     mark() {
-        const { size } = this.stat(), h = crypto.createHash('sha256'), fd = fs.openSync(this.file, 'r'), n = 1 << 16, buf = Buffer.alloc(n);
-        try { for (let i = 0; i < 16; i++) h.update(buf.subarray(0, fs.readSync(fd, buf, 0, n, Math.floor(Math.max(0, size - n) * i / 15)))); } finally { fs.closeSync(fd); }
-        return `${size}-${h.digest('hex').slice(0, 12)}`;
+        const { size } = this.stat(), { length, offsets } = recordingSamples(size), buf = Buffer.alloc(length);
+        const h = crypto.createHash('sha256'), fd = fs.openSync(this.file, 'r');
+        try { for (const offset of offsets) h.update(buf.subarray(0, fs.readSync(fd, buf, 0, length, offset))); } finally { fs.closeSync(fd); }
+        return formatRecordingMark(size, h.digest());
     }
     private async once<T>(name: string, make: () => Promise<T>): Promise<T> {
         const file = this.at(name), have = readJson<T>(file);

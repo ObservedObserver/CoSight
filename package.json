@@ -1,6 +1,6 @@
 {
   "name": "cosight",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publishConfig": { "access": "public" },
   "homepage": "https://github.com/ObservedObserver/CoSight#readme",
   "bugs": "https://github.com/ObservedObserver/CoSight/issues",
@@ -14,6 +14,23 @@
     "vk": "scripts/vk.mjs"
   },
   "exports": {
+    "./cut": {
+      "types": "./.types/templates/vk-cut.d.mts",
+      "default": "./templates/vk-cut.mjs"
+    },
+    "./cut-art": {
+      "types": "./.types/templates/vk-cut-art.d.mts",
+      "default": "./templates/vk-cut-art.mjs"
+    },
+    "./cut-render": {
+      "types": "./.types/scripts/cut-render.d.mts",
+      "default": "./scripts/cut-render.mjs"
+    },
+    "./transcript": {
+      "types": "./.types/templates/vk-transcript.d.mts",
+      "default": "./templates/vk-transcript.mjs"
+    },
+    "./transcribe.swift": "./templates/vk-transcribe.swift",
     "./vite": {
       "types": "./.types/vite-plugin.d.mts",
       "default": "./vite-plugin.mjs"
@@ -41,13 +58,18 @@
     "docs/cutting-footage.md",
     "docs/upgrading.md",
     "adapters/codex/AGENTS.md",
-    ".types/vite-plugin.d.mts"
+    ".types/vite-plugin.d.mts",
+    ".types/scripts/cut-render.d.mts",
+    ".types/templates/vk-cut.d.mts",
+    ".types/templates/vk-cut-art.d.mts",
+    ".types/templates/vk-transcript.d.mts",
+    ".types/types/cut.d.ts"
   ],
   "engines": {
     "node": ">=20.11"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && chmod +x scripts/vk.mjs",
+    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').cpSync('src/types/cut.d.ts','.types/types/cut.d.ts')\" && chmod +x scripts/vk.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.runtime.json",
     "prepare": "npm run build",
     "pretest": "npm run build",

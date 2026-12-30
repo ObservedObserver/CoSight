@@ -92,6 +92,118 @@ Times are whole frames at the film's rate. `in`, `out` and `src` count from the 
 
 `at` is a source moment, a clip edge (`{"clip": "main/story", "edge": "end", "offset": -30}`) or a film frame. `cues` holds named moments of the same kinds. `zoom` takes 1 to 8, `focus` its center as `[x, y]` fractions, and `fit` is `contain` or `cover`. `lead` and `tail` let sound start before or run after its picture. `mid` is the middle of the word an anchor belongs to. The word counts as cut once its middle is gone. Captions take `size` and `pos` (`bottom` or `top`). Unknown fields are refused. Field names are listed in [cut.d.ts](https://github.com/ObservedObserver/CoSight/blob/main/src/types/cut.d.ts).
 
+## Use the cut engine in another editor
+
+The CLI owns the cut format and editing rules. Import the same functions from the
+CoSight package in Node or a browser. The editing functions do no file or device I/O.
+
+```ts
+import { applyOps, validate, type CutDoc, type CutOp } from 'cosight/cut'
+
+export function propose(doc: CutDoc) {
+    const edits: CutOp[] = [{ op: 'cutout', clip: 'main/story', from: 1400, to: 1430 }]
+    return applyOps(validate(doc), edits)
+}
+```
+
+Here the frames are measured from the start of the source. The example removes
+frames 1400 through 1429. For several gaps in one clip, work from the last gap
+back to the first so the original clip ID keeps pointing to the earlier material.
+`applyOps` returns a new document, the resolved positions before and after the
+edit, and the changes. A failed operation leaves the input intact. Hosts should
+keep the original until approval and check that it is still the reviewed revision.
+
+Use `cutImpact(result, edits)` from `cosight/cut` for the CLI's proposal checks.
+`loose` lists newly broken timing or attachments, including individual named cues.
+`moved` lists untouched attached clips that would start over different footage.
+Keep these warnings separate from the full list of problems in `result.after`.
+
+For audio monitoring, call `await decodeSourceAudio({ dir, ffmpeg, media })` from
+`cosight/cut-render` in Node. Supply a host-owned working directory and a local
+`media.file` with optional `track` and `mark`. Omit the track to use the same
+automatic choice as import and export. An explicit track counts from 1 and can
+be silent. A video with no audio returns `null`. An invalid selection throws.
+Read the returned `file` as interleaved signed 16-bit little-endian stereo PCM at
+`sampleRate` Hz. `samples` counts stereo frames, `track` is the chosen track, and
+`tracks` is the number of readable audio streams. The host can share the cache
+across selections and remove it after reading. These are the source samples
+before clip speed, effects and final loudness processing.
+
+When a media entry has a `mark`, compare it with `await recordingMark(blob)` from
+`cosight/cut` before reusing a cached recording. This reads up to 1 MiB of samples
+from the bytes you will play. A file path alone cannot identify a recording.
+
+`cosight/transcript` shares word alignment, corrections, caption line breaks
+and subtitle parsing. `parseSubtitleCues(text)` preserves cue boundaries in seconds
+and rejects partial imports. The CLI uses its permissive `'cli'` mode. Both skip
+WebVTT notes and style blocks. Use `import.meta.resolve('cosight/transcribe.swift')`
+to locate the macOS recognizer source. The host handles compilation and audio input.
+
+For automatic captions, read the original `transcripts/<id>.json` files into
+a `Record<string, Transcript>` keyed by media ID. Use `fitsTranscript(t, media)`
+to check the recording, sound track and requested language when choosing
+between saved versions. `cutCaptions(doc, transcripts)` applies the film's
+corrections and follows the words through cuts, speed changes and voiceovers.
+Each line has `text` and two film frames, `start` (inclusive) and `end`
+(exclusive). Call `srt(lines, doc.fps)` for SubRip text.
+
+Use `resolveCut(doc)` for the playhead, track lanes and the export range. Its
+positions are film frames. `sourceFrame` maps a film frame to the corresponding
+frame of a placed clip. `pictureFit` shares the compositor's crop, zoom and
+focus math with a preview. Keep UI state, local file handles and undo history
+in the host. A plugin checkout builds and tests independently of Desktop.
+
+### Render a document from Node
+
+An editor with its own drawing surface can supply transparent layers directly.
+The same renderer used by `vk cut render` handles source timing, covers, audio
+mixing, normalization, encoding and the final frame count check. For example,
+to render a footage-only film with no graphics or captions, use
+
+```ts
+import { renderDocument } from 'cosight/cut-render'
+
+const result = await renderDocument({
+    doc, dir: privateWorkDir, ffmpeg: ffmpegPath, out: newMoviePath, layers: [],
+})
+```
+
+Give each concurrent job its own working directory. Media paths are absolute
+or relative to that directory. Before copying large media, call
+`const check = prepareRender(privateWorkDir, stagingBytes)` from `cosight/cut-render`.
+The optional byte count includes the planned copy in the initial disk check.
+Call `check()` between writes to apply the CLI's disk and memory limits.
+The output must be a new MP4 on a filesystem that supports hard links.
+Check `result.damaged` before delivering an export.
+
+Pass the same `transcripts` to `renderDocument` to use word times in the mix
+and write an SRT beside the movie, even with captions turned off.
+`result.srt` gives its path. It is `null` if there are no lines or an SRT
+already exists. The existing file is left alone.
+
+This API skips the project page. Supply **all** graphics, text and burned
+captions as layers. Each has an absolute `file`, a `start` frame (inclusive),
+an `end` frame (exclusive), and booleans `still` and `card`. Use a full-frame
+PNG for a still or a transparent movie at the film rate for an animation.
+Cards sit below covers, other graphics above. Within each group, later
+layers draw over earlier ones. Optional `fade` is the number of frames of
+opacity fade at each end. To draw the same titles and captions as the CLI,
+use `textHtml(clip, width, height, reserveBottom)` and
+`captionHtml(text, size, width, height, top)` from `cosight/cut-art`.
+Set `reserveBottom` when burning captions at the bottom of the picture.
+For custom React graphics, draw the project's components in the host or
+use `vk cut render` to run the project page.
+
+### Open a Desktop project
+
+In the saved folder run `npm install` to install the bundled `cosight.tgz`,
+then `npx vk cut show` and `npx vk cut render`. The folder uses the regular
+footage template and `film.json`. The built-in graphics `Still` (embedded PNG
+or JPEG in `props.image`), `Motion`, `NativeTitle` and `NativeCaption` share
+their canvas drawing functions through `cosight/cut-art`. Titles and captions
+with `props.hidden` remain editable without appearing in the movie. A project's
+own exports from `src/graphics.tsx` take precedence over the built-ins.
+
 ## Footage it handles
 
 It reads what FFmpeg reads, including H.264, HEVC, ProRes, AV1 and VP9. Uneven frame rates, camera rotation, interlaced pictures and late sound are handled. With several sound tracks the first that is not silent is used. Choose another with `vk cut media ID --track 2`. Damaged stretches are named after a render.
