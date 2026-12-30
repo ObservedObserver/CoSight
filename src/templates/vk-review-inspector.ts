@@ -306,11 +306,9 @@ export function mountInspector(api: InspectorApi) {
     function attachStems() {
         if (!stems) return;
         const voice = tracks.find(t => t.kind === 'voice' && t.auto);
-        // The voice stem runs on the page clock, the mix on the film clock.
-        if (voice && stems.voice) {
-            const { peaks, duration } = stems.voice.wave, start = toFilm(0, 'page', timebase);
-            voice.stem = { start, wave: { peaks, duration: toFilm(duration, 'page', timebase) - start } };
-        } else if (voice && stems.mix) voice.stem = { start: 0, wave: stems.mix.wave };
+        // Both begin with the film. The voice stem runs on the page clock, the mix on the film clock.
+        const wave = stems.voice ? { ...stems.voice.wave, duration: toFilm(stems.voice.wave.duration, 'page', timebase) } : stems.mix?.wave;
+        if (voice && wave) voice.stem = { start: 0, wave };
         if (voice) for (const c of voice.clips) {
             const peaks = stems.voice ? slicePeaks(stems.voice.wave, fromFilm(c.start, 'page', timebase), fromFilm(c.end, 'page', timebase)) : stems.mix ? slicePeaks(stems.mix.wave, c.start, c.end) : null;
             if (peaks) c.wave = { duration: c.end - c.start, peaks };
