@@ -27,6 +27,8 @@ If the project has a `film.json`, or the user gives you video files to edit, use
 2. Read `vk notes`. Before editing, run `vk timeline --note ID` with the full ID or a unique prefix of at least four characters. Check the current target, region and any stale timing proposal. Answer each note with `vk notes --resolve ID --as done --reply "What changed"`. Use `declined` with a reason or `question` with the information you need. A note marked `Edited` was changed by the reviewer. Follow its current wording and answer it with the `--seen` value shown. Notes under `Unanswered from` belong to the round before and still need an answer.
 3. Run `vk review` again and check `vk diff` for missed edits or unexpected changes. Stop a server you started with `vk dev --stop` when review ends.
 
+If `vk review` says a newer CoSight is available, tell the user and ask. Run `npx vk update` only after they agree. See [Keep CoSight up to date](docs/agent-guide.md#keep-cosight-up-to-date).
+
 The CLI uses English. Reviewers choose the interface language in the browser. Preserve the original wording of notes and replies.
 
 ## Find the source

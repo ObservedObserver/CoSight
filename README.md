@@ -91,7 +91,7 @@ Start a new Claude Code session in the film directory and invoke `/cosight:film`
 
 ## Existing projects
 
-Already using CoSight? See the [upgrade guide](docs/upgrading.md).
+Already using CoSight? When a new version is out, the review page offers it. Press **Update now** or ask your agent to update. See the [upgrade guide](docs/upgrading.md).
 
 Run `npm install -D cosight`. Import `videoKit` from `cosight/vite` and add `videoKit()` to your Vite plugins to save review notes. The React runtime is available from `cosight/runtime`. See the [page contract](docs/page-contract.md), [project layout](docs/project-layout.md) and [design notes](docs/design-notes.md).
 
@@ -116,7 +116,7 @@ Run `npm test` from a clean CoSight checkout. Once it finishes, run `sh tests/te
 
 ## Privacy and feedback
 
-Keep the preview on localhost and open only trusted projects. Back up the notes and recordings in `.video-kit/` separately. When [reporting an issue](https://github.com/ObservedObserver/CoSight/issues), include the OS, Node.js version, agent and a minimal example. Remove private media, paths and credentials first.
+Keep the preview on localhost and open only trusted projects. Once a day, CoSight asks npm for its newest version. The request contains nothing about your films. Set `VK_NO_UPDATE_CHECK=1` to turn it off. Back up the notes and recordings in `.video-kit/` separately. When [reporting an issue](https://github.com/ObservedObserver/CoSight/issues), include the OS, Node.js version, agent and a minimal example. Remove private media, paths and credentials first.
 
 ## License
 

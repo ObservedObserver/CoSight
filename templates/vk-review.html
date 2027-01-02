@@ -235,6 +235,26 @@
   #toast { position: absolute; left: 12px; right: 12px; bottom: 8px; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 8px; background: #26292e; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
   #toast span { flex: 1; }
 
+  /* A newer CoSight: takes room from the notes list, so the composer stays where it is. */
+  #update { flex: none; margin: 8px 12px 12px; padding: 12px; border-radius: 8px; background: var(--pop); box-shadow: 0 0 0 1px rgba(255,255,255,.16), 0 8px 24px rgba(0,0,0,.4); animation: update-in .2s ease-out; }
+  #update b { display: block; color: var(--ink); font-weight: 600; }
+  #update p { margin: 2px 0 0; overflow-wrap: anywhere; }
+  #update .problem { color: var(--warn); }
+  #update .plain { margin-top: 10px; max-height: 20vh; overflow: auto; user-select: all; -webkit-user-select: all; }
+  #update .do { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+  #update a { color: var(--dim); font-size: 12px; text-underline-offset: 3px; }
+  #update button + a { margin-left: auto; }
+  #update a:hover { color: var(--ink); }
+  #update .busy { height: 2px; margin-top: 12px; border-radius: 1px; background: linear-gradient(90deg, var(--chip) 35%, var(--ink) 50%, var(--chip) 65%) 0 0 / 300% 100%; animation: update-busy 1.6s linear infinite; }
+  @keyframes update-in { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes update-busy { from { background-position: 100% 0; } to { background-position: 0 0; } }
+  @media (prefers-reduced-motion: reduce) { #update, #update .busy { animation: none; } }
+  #version .menu-item { border-radius: 6px; min-height: 28px; align-items: center; }
+  #version div.menu-item { cursor: default; color: var(--dim); }
+  #version div.menu-item:hover { background: transparent; }
+  #more-toggle { position: relative; }
+  #more-toggle.news::after { content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
+
   .edit-note:focus-visible, #text:focus-visible { outline: 0; border-color: var(--focus); }
 
   /* The composer stays at the bottom of the rail whatever tab is open, so a half-written note never disappears. */
@@ -298,6 +318,7 @@
     <div id="more-menu" class="pop pop-down right" hidden>
       <label><span data-i18n="language"></span><select id="language" data-aria-label="language"></select></label>
       <button id="shortcuts-toggle" class="menu-item pop-btn" aria-haspopup="true" aria-expanded="false"><span data-i18n="keys.title"></span><kbd>?</kbd></button>
+      <div id="version" hidden></div>
     </div>
     <div id="shortcuts" class="pop pop-down right" hidden>
       <h3 data-i18n="keys.title"></h3>

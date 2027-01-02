@@ -24,6 +24,7 @@ import { STATUSES, resolveNote, unansweredBefore, withAnswers } from './lib/revi
 import { readThumbs, startThumbs } from './lib/review-thumbs.mjs';
 import { checkpointOf, createCheckpoint } from './lib/trees.mjs';
 import { pruneVersionCaches, startDiff } from './lib/diff-job.mjs';
+import { tellAgent } from './lib/updates.mjs';
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -33,6 +34,11 @@ function copyReviewTemplates(dir: string) {
 
 export async function review(args: CliArgs) {
     const cfg = loadConfig(args);
+    try { await openReview(cfg, args); }
+    finally { if (!args['refresh-ui']) tellAgent(cfg.dir); }
+}
+
+async function openReview(cfg: ProjectConfig, args: CliArgs) {
     if (args['refresh-ui']) {
         copyReviewTemplates(cfg.dir);
         return console.log('Review interface updated: ' + shown(path.join(cfg.dir, 'vk-review.html')));

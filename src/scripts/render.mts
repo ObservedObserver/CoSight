@@ -132,7 +132,7 @@ export default async function render(args: CliArgs, makeGuard = renderGuard) {
     let browser: Browser | null = null;
     let partial = null;
     try {
-        release = args['no-wait'] ? () => {} : await renderLock(`${path.basename(cfg.dir)} ${profile.name}`);
+        release = args['no-wait'] ? () => {} : await renderLock(`${path.basename(cfg.dir)} ${profile.name}`, cfg.dir);
         guard.check(true); // resources may have changed while waiting for the lock
         browser = await launch(chromium);
         const t0 = Date.now();

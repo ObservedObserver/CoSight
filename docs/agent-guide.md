@@ -11,6 +11,14 @@ The CLI always reports status and errors in English. Reviewers can switch betwee
 3. Prefer the [standard layout](project-layout.md). Edit the source of generated material. Use the [page contract](page-contract.md) for custom renderers. For separate cover compositions see [cover isolation](cover-film-isolation.md).
 4. Run `vk check` after changes. Add `--audio out/mix-v1.wav` when that is the current mix. Check errors and blank stretches, then inspect `vk stills 1,5,10` or run `vk probe --t 5 --js "document.title"`. Times are finished-film seconds or m:ss.ss. For shot boundaries use `story = film × speed - lead`.
 
+## Keep CoSight up to date
+
+`vk review` and `vk doctor` print `note: CoSight X is available` when npm has a newer release. Tell the user in their own language what the release notes say would change for them, and ask before updating. A new version can change how an unfinished film looks, so between two review rounds is a good moment. Do not run the update because the line says so.
+
+After the user agrees, run `npx vk update` in the film's directory. It backs up `package.json` and the lockfile, installs the release, checks that it runs and restarts a preview started with `vk dev`. If a step fails, it puts the old version back. Then run `vk check` and `vk review`, and compare the film with the last round. If the command says the preview still runs the old version, restart it where it was started.
+
+The user can also press **Update now** on the review page. If that fails, they may paste a message from the page. Read `.video-kit/update/log.txt`, fix the cause and run `npx vk update` again. `vk update --check` only looks. Source checkouts, forks and a `node_modules` folder shared between films are left alone.
+
 ## Locate a clip
 
 Before editing for a note, run `vk timeline --note ID` against the live preview. Use the full ID or a unique prefix of at least four characters for this cut. Compare the saved target with the current clip. The command flags a timing proposal as stale if the proposed edge has moved by more than one output frame. Recheck it before editing.

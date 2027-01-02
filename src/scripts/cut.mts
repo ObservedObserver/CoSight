@@ -624,7 +624,7 @@ async function render(args: CliArgs) {
     const written = path.join(cfg.dir, '.video-kit', 'cut', 'written.json');
     for (const file of [out, out.replace(/\.mp4$/, '.srt')]) makeWay(cfg.dir, doc, file, written, true);
     ctx.say = l => console.error(l);
-    const release = args['no-wait'] ? () => {} : await renderLock(`${cfg.name} cut ${name}`);
+    const release = args['no-wait'] ? () => {} : await renderLock(`${cfg.name} cut ${name}`, cfg.dir);
     let r: Awaited<ReturnType<typeof renderCut>> | null = null;
     try {
         // another render may have been in the way for minutes

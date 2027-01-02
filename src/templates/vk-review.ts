@@ -687,22 +687,24 @@ function restoreDraft() {
 addEventListener('pagehide', stashDraft);
 // The words of an edit are not kept, so the browser asks first.
 addEventListener('beforeunload', e => { if (editDirty()) e.preventDefault(); });
+/** Load the page again at the same place with the draft kept. False when an open edit would be lost. */
+function reloadHere(params: Record<string, string> = {}) {
+  if (writing || $('mix-dot')?.hidden === false || document.querySelector('.edit-box textarea:not([hidden])') || editDirty()) return false;
+  const url = new URL(location.href);
+  for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
+  if (D) url.searchParams.set('t', String(cur));
+  if (inspectorApi) url.searchParams.set('panel', inspectorApi.current());
+  if (readyForNotes) url.searchParams.set('round', String(round));
+  if (!stashDraft()) return false;
+  if (params.lang) try { localStorage.setItem(preferenceKey, params.lang); } catch {}
+  location.replace(url);
+  return true;
+}
 // Switching reloads the modules and the film probe together.
 selector.onchange = () => {
   const next = selector.value;
   selector.value = language;
-  if (writing || $('mix-dot')?.hidden === false || document.querySelector('.edit-box textarea:not([hidden])') || editDirty()) {
-    alert(msg('language.unsaved'));
-    return;
-  }
-  const url = new URL(location.href);
-  url.searchParams.set('lang', next);
-  if (D) url.searchParams.set('t', String(cur));
-  if (inspectorApi) url.searchParams.set('panel', inspectorApi.current());
-  if (readyForNotes) url.searchParams.set('round', String(round));
-  if (!stashDraft()) { alert(msg('language.unsaved')); return; }
-  try { localStorage.setItem(preferenceKey, next); } catch {}
-  location.replace(url);
+  if (!reloadHere({ lang: next })) alert(msg('language.unsaved'));
 };
 window.setInterval(() => { if (!document.hidden) refreshNotes(); }, 3000);
 addEventListener('focus', () => refreshNotes());
@@ -1580,6 +1582,9 @@ if (!blind) import('./vk-review-axis.js').then(({ mountAxis }) => {
   axis = plainMarks(); axis.setNotes(notes); axis.setChanges(changes, pickChange);
 });
 if (!blind) refreshNotes(true);
+// A newer CoSight. An older server does not serve the module or the route, and then there is nothing to offer.
+if (!blind) import('./vk-review-update.js').then(({ mountUpdate }) => mountUpdate({ before: $('add'), row: $('version'), menu: $('more-toggle'),
+  occupied: () => playing || !!document.activeElement?.matches('textarea, input'), reload: () => reloadHere() })).catch(() => {});
 if (!blind) import('./vk-review-inspector.js').then(({ mountInspector }) => mountInspector({
   director: () => D, current: () => cur, total: () => total, fps: perSec,
   details: () => frame.contentWindow?.__reviewDetails,

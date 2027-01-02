@@ -63,6 +63,7 @@ To set up a trusted Mac, install the Proof CI command from [its v0.3.0 tag](http
 | `contracts` | Checks CLI flags and errors, project defaults, public entry points, review assets and bounded concurrency. |
 | `init` | Creates a project, moves chapters to `src/toc.tsx`, applies workspace defaults, starts a detached server and checks the timeline. It verifies the draft export guard and renders a 12-second 1080p60 fixture from a snapshot after test approval. |
 | `project-routing` | Checks two projects, port conflicts, stale links, editor previews and loopback addresses. |
+| `update` | Updates a real npm install from a local registry. Checks the agent's notice, the card on the review page, restarting detached and foreground previews, and putting the old version back when the install, the new version or its preview fails. |
 | `deps` | Checks which segments each edit invalidates and compares incremental output with a full render frame by frame. |
 | `snapshot` | Reuses the live cache and verifies that later edits to code, public assets or broken modules stay out of the snapshot. |
 | `review` | Detects blank shots and page errors, saves project notes and reads them with `vk notes`. |
