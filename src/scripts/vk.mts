@@ -30,6 +30,7 @@ const COMMANDS: Record<string, (args: CliArgs) => Promise<unknown>> = {
     init: async (a) => (await import('./init.mjs')).default(a),
     dev: async (a) => (await import('./dev.mjs')).default(a),
     doctor: async (a) => (await import('./doctor.mjs')).doctor(a),
+    update: async (a) => (await import('./update.mjs')).default(a),
     setup: async (a) => (await import('./doctor.mjs')).setup(a),
 };
 

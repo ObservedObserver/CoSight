@@ -22,6 +22,8 @@ import { msg, withReviewLanguage, UI_FILES } from './scripts/lib/i18n.mjs';
  * GET  /.video-kit/voice-takes/<cut>/<take>.wav → the take itself (range requests via Vite)
  * GET  /__vk/diff?page=…&round=N     → what changed since round N−1 (POST starts the computation in the background)
  * GET  /__vk/cut                      → film.json resolved to film frames, for a project made of footage
+ * GET  /__vk/update                  → is there a newer CoSight, and how far an update is (lib/update-server.mjs)
+ * POST /__vk/update { action }       → start | later | skip | seen; only from this machine, and it takes no version or command
  * GET  /__vk/tree/<id>/…             → another version of the film (a checkpoint), served by a child server (lib/tree-server.mjs)
  * Notes live in separate files per cut, round and reviewer; takes in .video-kit/voice-takes (scripts/lib/voice-takes.mjs).
  * Dev server only; the built site is untouched.
@@ -47,6 +49,7 @@ import { resolveCut } from './templates/vk-cut.mjs';
 import { TREE_PREFIX, treeHost, treesServable } from './scripts/lib/tree-server.mjs';
 import { checkpointOf, createCheckpoint } from './scripts/lib/trees.mjs';
 import { diffStatus, startDiff } from './scripts/lib/diff-job.mjs';
+import { updateMiddleware } from './scripts/lib/update-server.mjs';
 
 const TEMPLATES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'templates');
 const HOSTED_UI = new Map<string, readonly [string, string]>();
@@ -264,7 +267,7 @@ export default function videoKit(): Plugin {
             const shared = !user.cacheDir && fs.lstatSync(path.join(root, 'node_modules'), { throwIfNoEntry: false })?.isSymbolicLink();
             return { ...(packaged && { optimizeDeps: { exclude: KIT_NAMES }, resolve: { dedupe: ['react', 'react-dom'] } }),
                 ...(shared && { cacheDir: path.join(root, '.video-kit', 'vite-cache', 'live', 'node_modules', '.vite') }),
-                server: { watch: { ignored: ['**/.video-kit/dev-server.*', '**/.video-kit/review-*', '**/.video-kit/review-rounds/**', '**/.video-kit/review-data/**', '**/.video-kit/mix-edits/**', '**/.video-kit/mix-audio/**', '**/.video-kit/voice-takes/**', '**/.video-kit/review-thumbs/**', '**/.video-kit/review-status/**', '**/.video-kit/checkpoints/**', '**/.video-kit/snapshot/**', '**/.video-kit/vite-cache/**', '**/.video-kit/fingerprints/**', '**/.video-kit/diffs/**', '**/.video-kit/media/**', '**/.video-kit/cut/**', '**/.video-kit/edits/**'] } } };
+                server: { watch: { ignored: ['**/.video-kit/dev-server.*', '**/.video-kit/review-*', '**/.video-kit/review-rounds/**', '**/.video-kit/review-data/**', '**/.video-kit/mix-edits/**', '**/.video-kit/mix-audio/**', '**/.video-kit/voice-takes/**', '**/.video-kit/review-thumbs/**', '**/.video-kit/review-status/**', '**/.video-kit/checkpoints/**', '**/.video-kit/snapshot/**', '**/.video-kit/vite-cache/**', '**/.video-kit/fingerprints/**', '**/.video-kit/diffs/**', '**/.video-kit/media/**', '**/.video-kit/cut/**', '**/.video-kit/edits/**', '**/.video-kit/update/**'] } } };
         },
         resolveId(id: string) {
             if (id === PROBE_ID || id.startsWith(PROBE_ID + '?')) return '\0' + id;
@@ -423,6 +426,7 @@ export default function videoKit(): Plugin {
                     res.writeHead(503).end();
                 }
             });
+            server.middlewares.use('/__vk/update', updateMiddleware(server.config.root, isSameOrigin));
             // Filmstrip thumbnails for the shot lane (vk thumbs): status and start behind /__vk/thumbs, sprites as files.
             server.middlewares.use('/__vk/thumbs', thumbsMiddleware(server.config.root));
             server.middlewares.use('/.video-kit/review-thumbs', thumbsFileGuard());

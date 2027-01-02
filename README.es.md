@@ -83,7 +83,7 @@ Abre una sesión nueva de Claude Code en el directorio del vídeo y ejecuta `/co
 
 ## Proyectos existentes
 
-Si ya usas CoSight, consulta la [guía de actualización](docs/upgrading.md).
+Cuando hay una versión nueva, la página de revisión te avisa. Pulsa **Update now** o pide a tu agente que actualice. Si ya usas CoSight, consulta la [guía de actualización](docs/upgrading.md).
 
 Ejecuta `npm install -D cosight`. Para guardar los comentarios en el proyecto, importa `videoKit` desde `cosight/vite` y añade `videoKit()` a la lista de complementos de Vite. El entorno de ejecución de React está disponible en `cosight/runtime`. Consulta la [especificación de la página](docs/page-contract.md), la [estructura del proyecto](docs/project-layout.md) y las [notas de diseño](docs/design-notes.md).
 
@@ -108,7 +108,7 @@ Ejecuta `npm test` en una copia limpia del repositorio de CoSight con las depend
 
 ## Privacidad y comentarios
 
-Limita la vista previa a localhost y abre únicamente proyectos de confianza. Guarda una copia de seguridad aparte de los comentarios y las grabaciones de `.video-kit/`. Al [informar de un problema](https://github.com/ObservedObserver/CoSight/issues), incluye el sistema operativo, la versión de Node.js, el agente utilizado y un ejemplo mínimo para reproducirlo. Elimina los archivos privados, las rutas locales y las credenciales antes de compartirlo.
+Limita la vista previa a localhost y abre únicamente proyectos de confianza. Una vez al día, CoSight consulta en npm cuál es la última versión. La consulta no incluye ningún dato de tus vídeos. Define `VK_NO_UPDATE_CHECK=1` para desactivarla. Guarda una copia de seguridad aparte de los comentarios y las grabaciones de `.video-kit/`. Al [informar de un problema](https://github.com/ObservedObserver/CoSight/issues), incluye el sistema operativo, la versión de Node.js, el agente utilizado y un ejemplo mínimo para reproducirlo. Elimina los archivos privados, las rutas locales y las credenciales antes de compartirlo.
 
 ## Licencia
 

@@ -1,5 +1,9 @@
 # Upgrade an existing CoSight film
 
+The review page offers new releases. Press **Update now**, or ask your agent to run `npx vk update` in the film's directory. Both install the release, check that it runs, restart a preview started with `vk dev` and put the old version back if something fails. CoSight 0.2.0 and earlier cannot do this yet. Update them once with `npm install -D cosight@latest` and restart the preview.
+
+Each film has its own copy of CoSight, so updating one leaves the others as they are. Then check the film.
+
 ## 1. Run the existing cut
 
 Keep `SHOTS` as written. CoSight continues to read the notes, checkpoints and fingerprints in `.video-kit/` in place. No file migration is needed.

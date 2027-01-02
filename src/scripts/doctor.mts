@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, launch, ffmpegPath, encoders, audioCodec, usableProfile, PROFILES } from './lib/core.mjs';
+import { tellAgent } from './lib/updates.mjs';
 import { KIT_DIR, kitPackage, locate, versionOf, useBrowsers, userConfigFile, writeUserConfig } from './lib/env.mjs';
 import { hasPluginConfigured, serverAnswers } from './lib/project-id.mjs';
 
@@ -92,6 +93,7 @@ export async function doctor(args: CliArgs) {
         row(level, 'project', parts.join(' · '));
     }
     if (failed) process.exitCode = 2;
+    if (!process.env.VK_UPDATE_JOB) tellAgent(cfg.dir);
 }
 
 export async function setup(args: CliArgs) {

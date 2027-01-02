@@ -9,12 +9,15 @@ import type { CliArgs, ProjectConfig } from '../types/project.js';
  * A matching editor-managed server can also be used. Only stop a child started for this directory.
  */
 import { serverAnswers } from './lib/project-id.mjs';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, readJson, shown, sleep, writeJsonAtomic } from './lib/core.mjs';
+import { tellAgent } from './lib/updates.mjs';
 
+/** dev-server.mjs exits with this code when it should be started again (lib/dev-server.mjs). */
+const RESTART = 75;
 const SERVER = fileURLToPath(new URL('./lib/dev-server.mjs', import.meta.url));
 const stateFile = (cfg: ProjectConfig) => path.join(cfg.dir, '.video-kit', 'dev-server.json');
 const logFile = (cfg: ProjectConfig) => path.join(cfg.dir, '.video-kit', 'dev-server.log');
@@ -50,18 +53,22 @@ export default async function dev(args: CliArgs) {
         fs.rmSync(stateFile(cfg), { force: true });
         return console.log(`dev server: stopped (pid ${mine.pid})`);
     }
+    tellAgent(cfg.dir, { quiet: true });   // look for a new version now, so that vk review can mention it
     if (up) return console.log(`dev server: already answering at ${cfg.url}${mine ? ` (pid ${mine.pid})` : ''}`);
 
     if (!args.detach) {
-        const child = spawn(process.execPath, [SERVER, fs.realpathSync(cfg.dir), cfg.url], { stdio: 'inherit' });
-        for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => child.kill(sig));
-        const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
+        let child: ChildProcess | undefined, code: number | null;
+        for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => child?.kill(sig));
+        do {   // vk update asks the server to come back as the new version, in the same terminal or editor preview
+            child = spawn(process.execPath, [SERVER, fs.realpathSync(cfg.dir), cfg.url], { stdio: 'inherit', env: { ...process.env, VK_DEV_SERVER: 'foreground' } });
+            code = await new Promise<number | null>((resolve) => child!.on('close', resolve));
+        } while (code === RESTART);
         process.exitCode = code ?? 0;
         return;
     }
     fs.mkdirSync(path.dirname(logFile(cfg)), { recursive: true });
     const log = fs.openSync(logFile(cfg), 'w');
-    const child = spawn(process.execPath, [SERVER, fs.realpathSync(cfg.dir), cfg.url], { detached: true, stdio: ['ignore', log, log] });
+    const child = spawn(process.execPath, [SERVER, fs.realpathSync(cfg.dir), cfg.url], { detached: true, stdio: ['ignore', log, log], env: { ...process.env, VK_DEV_SERVER: 'detached' } });
     child.unref();
     fs.closeSync(log);
     let exited = null;

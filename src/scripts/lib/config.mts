@@ -4,7 +4,7 @@ import type { CliArgs, ProjectConfig } from '../../types/project.js';
 import { errorMessage } from './errors.mjs';
 
 /** Flags that never take a value, so `--yes some/dir` keeps the dir as a positional argument. */
-export const BOOL = new Set(['yes', 'force', 'no-cache', 'no-wait', 'no-deps', 'full', 'save', 'clear', 'with-deps', 'detach', 'stop', 'status', 'plan', 'burn', 'loop', 'fixed', 'again', 'json', 'sound', 'remove', 'no-listen', 'replace', 'mute', 'help']);
+export const BOOL = new Set(['yes', 'force', 'no-cache', 'no-wait', 'no-deps', 'full', 'save', 'clear', 'with-deps', 'detach', 'stop', 'status', 'plan', 'burn', 'loop', 'fixed', 'again', 'json', 'sound', 'remove', 'no-listen', 'replace', 'mute', 'help', 'check', 'refresh']);
 /** Flags that may be given several times: every value is kept. */
 const MANY = new Set(['drop', 'cue', 'fix']);
 

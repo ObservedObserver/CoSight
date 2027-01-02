@@ -83,7 +83,7 @@ claude plugin install cosight@cosight-local
 
 ## 既存のプロジェクトに導入する
 
-すでに CoSight をお使いの場合は、[アップグレードガイド](docs/upgrading.md)をご覧ください。
+新しいバージョンが出ると、レビューページに表示されます。**Update now** を押すか、エージェントに更新を頼んでください。すでに CoSight をお使いの場合は、[アップグレードガイド](docs/upgrading.md)をご覧ください。
 
 `npm install -D cosight` を実行します。Vite の設定で `cosight/vite` から `videoKit` をインポートし、プラグインの一覧に `videoKit()` を追加すると、レビューのコメントがプロジェクトに保存されます。React ランタイムは `cosight/runtime` からインポートできます。詳しくは[ページの実装仕様](docs/page-contract.md)、[プロジェクト構成](docs/project-layout.md)、[設計ノート](docs/design-notes.md)をご覧ください。
 
@@ -108,7 +108,7 @@ npx vk doctor
 
 ## プライバシーとフィードバック
 
-プレビューはローカルホストだけで実行し、信頼できるプロジェクトだけを開いてください。`.video-kit/` 内のコメントと録音は別途バックアップしてください。[問題を報告](https://github.com/ObservedObserver/CoSight/issues)する際は、OS、Node.js のバージョン、使用したエージェント、最小限の再現例を添えてください。共有前に非公開の素材、ローカルパス、認証情報を削除してください。
+プレビューはローカルホストだけで実行し、信頼できるプロジェクトだけを開いてください。CoSight は 1 日に 1 回、npm に最新バージョンを問い合わせます。動画に関する情報は送信しません。`VK_NO_UPDATE_CHECK=1` を設定すると無効になります。`.video-kit/` 内のコメントと録音は別途バックアップしてください。[問題を報告](https://github.com/ObservedObserver/CoSight/issues)する際は、OS、Node.js のバージョン、使用したエージェント、最小限の再現例を添えてください。共有前に非公開の素材、ローカルパス、認証情報を削除してください。
 
 ## ライセンス
 

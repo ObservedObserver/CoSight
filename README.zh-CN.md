@@ -91,7 +91,7 @@ claude plugin install cosight@cosight-local
 
 ## 接入已有工程
 
-已在使用 CoSight 的工程请参阅[升级指引](docs/upgrading.md)。
+有新版本时，审片页会提示。点“立即更新”，或让 Agent 更新即可。已在使用 CoSight 的工程请参阅[升级指引](docs/upgrading.md)。
 
 运行 `npm install -D cosight`。在 Vite 配置中从 `cosight/vite` 导入 `videoKit`，将 `videoKit()` 加入插件列表，审片意见就能保存到工程中。React 运行时从 `cosight/runtime` 导入。详见[页面协议](docs/page-contract.md)、[工程布局](docs/project-layout.md)和[设计说明](docs/design-notes.md)。
 
@@ -116,7 +116,7 @@ npx vk doctor
 
 ## 隐私与反馈
 
-请将预览服务限制在本机（localhost），只打开可信工程。请单独备份 `.video-kit/` 中的审片意见和录音。[提交问题](https://github.com/ObservedObserver/CoSight/issues)时，请附上操作系统、Node.js 版本、所用 Agent 和最小复现示例。分享前请移除私人素材、本机路径和凭据。
+请将预览服务限制在本机（localhost），只打开可信工程。CoSight 每天向 npm 查询一次最新版本，请求不包含任何影片信息。设置 `VK_NO_UPDATE_CHECK=1` 可以关闭。请单独备份 `.video-kit/` 中的审片意见和录音。[提交问题](https://github.com/ObservedObserver/CoSight/issues)时，请附上操作系统、Node.js 版本、所用 Agent 和最小复现示例。分享前请移除私人素材、本机路径和凭据。
 
 ## 许可证
 

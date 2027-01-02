@@ -24,3 +24,8 @@ const server = await vite.createServer({
 await server.listen();
 console.log(`dev server: ${url.origin} · ${dir} · pid ${process.pid}`);
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => server.close().finally(() => process.exit(0)));
+// vk update restarts a server in the foreground this way: `vk dev` starts it again on exit code 75.
+if (process.env.VK_DEV_SERVER === 'foreground' && process.platform !== 'win32') process.on('SIGUSR2', () => {
+    setTimeout(() => process.exit(75), 5000).unref();
+    server.close().finally(() => process.exit(75));
+});

@@ -232,7 +232,15 @@ export function cloneCopy(src: string, dst: string) {
 /** Is `pid` still a vk process? (a bare kill(0) would also match an unrelated process that reused the pid) */
 function aliveVk(pid: number) {
     const r = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
-    return r.status === 0 && /vk\.mjs/.test(r.stdout);
+    // an installed kit runs as node_modules/.bin/vk, a checkout as scripts/vk.mjs
+    return r.status === 0 && /vk\.mjs|[\\/]\.bin[\\/](?:vk|cosight)(?:\s|$)/.test(r.stdout);
+}
+
+const RENDER_LOCK = () => path.join(os.homedir(), '.cache', 'video-kit', 'render.lock');
+/** This project's render, if one is running. Another project renders with its own copy of the kit. */
+export function activeRender(project: string) {
+    const o = readJson<{ pid: number; label: string; dir?: string }>(RENDER_LOCK());
+    return o?.dir === fs.realpathSync(project) && aliveVk(o.pid) ? o : null;
 }
 
 /**
@@ -259,12 +267,11 @@ export function otherRenders(cfg: ProjectConfig) {
  * Machine-wide lock so two kit renders (from different sessions) run one after the other instead of fighting
  * over the GPU, the cores and the RAM. Returns release(); a lock whose process is gone is taken over.
  */
-export async function renderLock(label: string) {
-    const dir = path.join(os.homedir(), '.cache', 'video-kit');
-    fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, 'render.lock');
+export async function renderLock(label: string, project: string) {
+    const file = RENDER_LOCK();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, label, at: new Date().toISOString() }));
+    fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, label, dir: fs.realpathSync(project), at: new Date().toISOString() }));
     try {
         for (let n = 0; ; n++) {
             try {
